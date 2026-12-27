@@ -1,0 +1,97 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use scribademon::Preferences;
+use std::sync::Mutex;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, State, WindowEvent,
+};
+use tauri_plugin_autostart::ManagerExt;
+
+type Store = Mutex<Preferences>;
+
+#[tauri::command]
+fn start_hidden(store: State<'_, Store>) -> Result<bool, String> {
+    store.lock().map_err(|e| e.to_string())?.start_hidden().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_start_hidden(store: State<'_, Store>, enabled: bool) -> Result<(), String> {
+    store.lock().map_err(|e| e.to_string())?.set_start_hidden(enabled).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn autostart(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let startup = app.autolaunch();
+    if enabled { startup.enable() } else { startup.disable() }.map_err(|e| e.to_string())
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![start_hidden, set_start_hidden, autostart, set_autostart])
+        .setup(|app| {
+            let path = app.path().app_local_data_dir()?;
+            std::fs::create_dir_all(&path)?;
+            let settings = Preferences::open(&path.join("settings.sqlite"))?;
+            let hidden = settings.start_hidden()?;
+            app.manage(Mutex::new(settings));
+
+            let open = MenuItem::with_id(app, "open", "Открыть ScribaDemon", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quit])?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().expect("Missing application icon").clone())
+                .tooltip("ScribaDemon")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => show(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event {
+                        show(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            if !hidden {
+                show(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" { return; }
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    if window.hide().is_ok() { api.prevent_close(); }
+                }
+                WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+                    let _ = window.hide();
+                }
+                _ => {}
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("Failed to start ScribaDemon");
+}

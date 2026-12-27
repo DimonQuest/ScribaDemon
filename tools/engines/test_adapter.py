@@ -32,7 +32,10 @@ class AdapterTests(unittest.TestCase):
             result, = run_adapter(json.dumps({"path": __file__, "language": "ru"}), engine=engine)
             self.assertIn("WAV", result["error"])
 
-    @unittest.skipUnless(os.getenv("ASR_CLIPS"), "requires synthetic samples and local weights")
+    @unittest.skipUnless(
+        os.getenv("ASR_CLIPS") and os.getenv("ASR_MODEL"),
+        "requires synthetic samples and local weights",
+    )
     def test_synthetic_speech_and_warm_repeat(self):
 
         root = Path(os.environ["ASR_CLIPS"])

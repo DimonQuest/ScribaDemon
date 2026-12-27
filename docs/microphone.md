@@ -15,3 +15,13 @@
 In Dictation or Microphone choose an input and press Test microphone to check the level. If access fails, enable desktop microphone access in Windows and refresh the list. Select the local folder containing your extracted Vosk model. The model determines the language. Place the trusted Vosk 0.3.45 x64 DLLs listed above in a vosk subfolder next to the executable. Debug builds also discover the local benchmark cache.
 
 Press Start dictation, speak, then Stop and transcribe. Select the resulting text to copy it. Audio stays in memory. Cancel, leaving this screen, minimizing or reaching the 30-minute limit discards the active recording. Cancelling during recognition suppresses the result while the computation finishes. Windows input formats supported are float32 and PCM16.
+
+## Горячие клавиши
+
+Дважды нажмите и отпустите правый Ctrl для запуска или завершения диктовки. Нажатия должны быть короче 300 мс с интервалом до 450 мс между отпусканиями. Esc отменяет сеанс. В разделе «Горячие клавиши» можно отключить обработку клавиш, включить запись при удержании правого Ctrl дольше 400 мс или назначить F6–F11 отдельно либо с Ctrl, Alt или Shift. Сочетания проверяются через регистрацию в Windows. Конфликты внутри конкретного редактора Windows не обнаруживает. Win+H остаётся системным.
+
+При захвате значок в трее меняется на красную точку. Основное окно при вызове из трея не получает фокус. Чтобы увидеть результат, откройте приложение. Проверьте копирование и вставку через Ctrl+C и Ctrl+V в тестовом документе, отсутствие записи после Esc, отказ назначения уже зарегистрированного сочетания и отключение после перезапуска. Проверка на клавиатуре и микрофоне требует явного запуска пользователем.
+
+## Keyboard shortcuts
+
+Double-tap right Ctrl to start or stop. Esc cancels an active session. Use Shortcuts to disable global controls, enable right Ctrl push-to-talk (400 ms), or select F6–F11 alone or with Ctrl, Alt or Shift. Windows detects conflicts with other registered global shortcuts. Application-local shortcuts may still conflict. Win+H remains unchanged. A red tray dot indicates active capture. Open the window to view the result.

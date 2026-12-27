@@ -1,9 +1,12 @@
 import { Models } from "./Models";
 import { useState, useEffect } from "react";
+import { Floating } from "./Floating";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { changeSetting } from "./settings";
 import { Microphone } from "./Microphone";
+import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscriptPreferences, type TranscriptPreferences } from "./TranscriptSettings";
+import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
 import "./style.css";
 
@@ -46,7 +49,7 @@ const pages = {
   home: ["Главная", "Home"], dictation: ["Диктовка", "Dictation"],
   translate: ["Перевод", "Translation"], models: ["Модели", "Models"],
   mic: ["Микрофон", "Microphone"], keys: ["Горячие клавиши", "Shortcuts"],
-  dictionary: ["Словарь", "Dictionary"], drafts: ["Черновики", "Drafts"],
+  dictionary: ["Словарь", "Dictionary"], format: ["Оформление", "Formatting"], drafts: ["Черновики", "Drafts"],
   history: ["История", "History"], api: ["Внешние API", "External APIs"],
   appearance: ["Внешний вид", "Appearance"], privacy: ["Приватность", "Privacy"],
   diagnostics: ["Диагностика", "Diagnostics"], about: ["О программе", "About"]
@@ -69,6 +72,11 @@ function Wave() {
 
 function App() {
   const [prefs, setPrefs] = useState(load);
+  const [transcript, setTranscript] = useState(readTranscriptPreferences);
+  function updateTranscript(next: TranscriptPreferences) {
+    saveTranscriptPreferences(next);
+    setTranscript(next);
+  }
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState<Page>("home");
   const language = locale(prefs.language, navigator.language);
@@ -95,10 +103,12 @@ function App() {
           </button>)}
       </nav>
     </aside>
-    <article key={page}>
+    <article>
       <div className="top"><h1>{title(page)}</h1>
         <small><Icon name="privacy"/>{t("Локально", "Local only")}</small>
       </div>
+      <Microphone t={t} page={page} open={() => setPage("dictation")}
+        format={text => formatTranscript(text, transcript.mode, transcript.dictionary)}/>
       {page === "home" ? <>
         <div className="hero">
           <Wave/>
@@ -145,7 +155,11 @@ function App() {
           </label>
         </section>
         {failed && <p role="alert">{t("Не удалось сохранить изменения.","Could not save your changes.")}</p>}
-      </> : (page === "mic" || page === "dictation") ? <Microphone t={t}/> : page === "about" ?
+      </> : page === "format" ? <FormatMode t={t} value={transcript.mode}
+        onChange={mode => updateTranscript({...transcript, mode})}/> :
+      page === "dictionary" ? <DictionarySettings t={t} rules={transcript.dictionary}
+        onChange={dictionary => updateTranscript({...transcript, dictionary})}/> :
+      (page === "mic" || page === "dictation" || page === "keys") ? null : page === "about" ?
         <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
           <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :
         <section>
@@ -156,4 +170,4 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(location.search === "?overlay" ? <Floating/> : <App />);

@@ -1,7 +1,7 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use scribademon::{audio::Input, SpeechEngine, SpeechError, Vosk};
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicU32, AtomicU8, Ordering},
         mpsc, Arc, Mutex,
@@ -49,7 +49,7 @@ impl Recorder {
 
 #[cfg(debug_assertions)]
 fn cache() -> PathBuf {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     source
         .ancestors()
         .skip(1)
@@ -123,6 +123,7 @@ fn selected(name: Option<String>) -> Outcome<cpal::Device> {
 fn capture(
     device: Option<String>,
     keep: bool,
+    (suppress, pause): (bool, Option<u8>),
     level: Arc<AtomicU8>,
     end: mpsc::Sender<Finish>,
     signals: mpsc::Receiver<Finish>,
@@ -131,11 +132,10 @@ fn capture(
     let device = selected(device)?;
     let format = device.default_input_config().map_err(|_| "device")?;
     let config = format.config();
-    let buffer = Arc::new(Mutex::new(Input::new(
-        config.sample_rate.0,
-        config.channels as usize,
-        keep,
-    )));
+    let buffer = Arc::new(Mutex::new(
+        Input::new(config.sample_rate.0, config.channels as usize, keep)
+            .processing(suppress, pause),
+    ));
     let output = buffer.clone();
     let failure = end.clone();
     let write = move |data: &[f32]| {
@@ -145,6 +145,11 @@ fn capture(
                 return;
             }
             input.push(data);
+            if input.finished() {
+                level.store(u8::MAX, Ordering::Release);
+                let _ = end.send(Finish::Stop);
+                return;
+            }
             level.fetch_max(input.level(), Ordering::Relaxed);
         }
     };
@@ -180,10 +185,11 @@ fn capture(
         Finish::Failed(reason) => Err(reason),
         Finish::Cancel => Ok(None),
         Finish::Stop => {
-            let input = Arc::try_unwrap(buffer)
+            let mut input = Arc::try_unwrap(buffer)
                 .map_err(|_| "device")?
                 .into_inner()
                 .map_err(|_| "device")?;
+            input.finish();
             Ok(Some(input))
         }
     }
@@ -194,6 +200,8 @@ pub fn start_capture(
     state: State<'_, Recorder>,
     device: Option<String>,
     model: Option<String>,
+    suppress: Option<bool>,
+    pause: Option<u8>,
 ) -> Outcome<u32> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let mut guard = state.0.lock().map_err(|_| "device")?;
@@ -221,7 +229,17 @@ pub fn start_capture(
     let (end, signals) = mpsc::channel();
     let failures = end.clone();
     let (opened, ready) = mpsc::channel();
-    let worker = thread::spawn(move || capture(device, keep, meter, failures, signals, opened));
+    let worker = thread::spawn(move || {
+        capture(
+            device,
+            keep,
+            (suppress.unwrap_or(false), pause),
+            meter,
+            failures,
+            signals,
+            opened,
+        )
+    });
     if ready.recv().is_err() {
         return Err(worker.join().ok().and_then(Result::err).unwrap_or("device"));
     }
@@ -236,14 +254,24 @@ pub fn start_capture(
 }
 
 #[tauri::command]
-pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<u8> {
+pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<Option<u8>> {
     let mut guard = state.0.lock().map_err(|_| "device")?;
     let session = guard.as_ref().filter(|s| s.id == id).ok_or("expired")?;
-    if session.worker.is_finished() {
+    let finished = session.worker.is_finished();
+    // The automatic stop marker must survive concurrent level polls.
+    let Ok(level) = session
+        .level
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+            (v != u8::MAX).then_some(0)
+        })
+    else {
+        return Ok(None);
+    };
+    if finished {
         let worker = guard.take().ok_or("expired")?.worker;
         return Err(worker.join().ok().and_then(Result::err).unwrap_or("device"));
     }
-    Ok(session.level.swap(0, Ordering::Relaxed))
+    Ok(Some(level))
 }
 
 #[tauri::command]

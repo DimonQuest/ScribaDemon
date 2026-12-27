@@ -2,6 +2,8 @@
 
 mod microphone;
 mod catalog;
+mod overlay;
+mod hotkeys;
 use scribademon::Preferences;
 use std::sync::Mutex;
 use tauri::{
@@ -47,12 +49,15 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(microphone::Recorder::default())
+        .manage(hotkeys::Hotkeys::new())
         .invoke_handler(tauri::generate_handler![
+            overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
             catalog::model_status, catalog::model_action,
             microphone::microphones, microphone::local_speech_models,
             microphone::start_capture, microphone::capture_level,
-            microphone::cancel_capture, microphone::stop_capture
+            microphone::cancel_capture, microphone::stop_capture,
+            hotkeys::configure_hotkeys, hotkeys::capture_indicator
         ])
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;
@@ -66,7 +71,7 @@ fn main() {
             let open = MenuItem::with_id(app, "open", "Открыть ScribaDemon", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().expect("Missing application icon").clone())
                 .tooltip("ScribaDemon")
                 .menu(&menu)

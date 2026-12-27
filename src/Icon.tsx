@@ -6,6 +6,7 @@ const paths = {
   mic: "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6",
   keys: "M2 5h20v14H2Zm4 4h.3m3.7 0h.3m3.7 0h.3m3.7 0h.3M7 15h10",
   dictionary: "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
+  format: "M4 5h16M12 5v14M8 19h8",
   drafts: "M11 4H4v16h16v-7m-11 2 1-4 9-9 3 3-9 9Z",
   history: "M3 11a9 9 0 1 1 2 7m-3-12 1 5 5-1m4-3v5l3 2",
   api: "M7 7 2 12 7 17m10-10 5 5-5 5M14 4l-4 16",

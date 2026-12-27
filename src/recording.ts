@@ -7,7 +7,7 @@ export type Capture = {
 
 type Backend = {
   start(device: string | null, model: string | null): Promise<number>;
-  level(id: number): Promise<number>;
+  level(id: number): Promise<number | null>;
   stop(id: number): Promise<string>;
   cancel(id: number): Promise<void>;
 };
@@ -54,7 +54,9 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       if (session === undefined) return;
       try {
         const level = await api.level(session);
-        if (id === session) show({...current, level});
+        if (id !== session) return;
+        if (level === null) return this.stop();
+        show({...current, level});
       } catch (e) {
         if (id !== session) return;
         id = undefined;

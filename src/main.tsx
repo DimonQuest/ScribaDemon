@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Floating } from "./Floating";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { changeSetting } from "./settings";
@@ -157,4 +158,4 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(location.search === "?overlay" ? <Floating/> : <App />);

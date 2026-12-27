@@ -1,0 +1,116 @@
+import {useEffect, useRef, useState} from "react";
+import {invoke,isTauri} from "@tauri-apps/api/core";
+import {Icon} from "./Icon";
+import {overlayView,type Mode} from "./overlay";
+import type {Capture} from "./recording";
+import "./floating.css";
+
+type Status = {snapshot: Capture; mode: Mode; ru: boolean};
+const bus = "scriba-overlay";
+type Translate = (ru:string,en:string)=>string;
+export function OverlayControl({t,visible,snapshot,action}:{
+  t:Translate; visible:boolean; snapshot:Capture; action:(command:"toggle"|"cancel")=>void
+}){
+  const [mode,setMode]=useState<Mode>(() => {
+    const saved=localStorage.getItem("overlay");
+    return saved==="pin" || saved==="keys" ? saved : "caret";
+  });
+  const [volume,setVolume]=useState(()=>Number(localStorage.getItem("cue") ?? 0));
+  const previous=useRef(snapshot.phase);
+  const channel=useRef<BroadcastChannel|null>(null);
+  const ru=t("ru","en")==="ru";
+  const send=()=>channel.current?.postMessage({snapshot,mode,ru});
+  const callbacks=useRef({action,send});
+  callbacks.current={action,send};
+  useEffect(()=>{
+    if (!isTauri()) return;
+    const c=new BroadcastChannel(bus);
+    channel.current=c;
+    c.onmessage=({data})=>{
+      if (data==="ready") callbacks.current.send();
+      if (data==="toggle" || data==="cancel") callbacks.current.action(data);
+    };
+    return ()=>c.close();
+  },[]);
+  useEffect(()=>{
+    send();
+    const before=previous.current;
+    previous.current=snapshot.phase;
+    if (!volume || before===snapshot.phase) return;
+    const frequency=snapshot.error ? 180 : snapshot.phase==="recording" ? 740 :
+      snapshot.phase==="off" ? (snapshot.text!==undefined ? 900 : 350) : 0;
+    if (!frequency) return;
+    const ctx=new AudioContext();
+    const tone=ctx.createOscillator(), gain=ctx.createGain();
+    tone.frequency.value=frequency;
+    gain.gain.value=volume/500;
+    gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.14);
+    tone.connect(gain).connect(ctx.destination);
+    tone.onended=()=>void ctx.close();
+    tone.start(); tone.stop(ctx.currentTime+.15);
+  },[snapshot,ru,mode]);
+  if(!visible) return null;
+  return <details>
+    <summary>{t("Плавающее окно и сигналы","Floating window and cues")}</summary>
+    <label>{t("Кнопка микрофона","Microphone button")}
+      <select value={mode} onChange={e=>{setMode(e.target.value as Mode);localStorage.setItem("overlay",e.target.value)}}>
+        <option value="caret">{t("У курсора","At caret")}</option>
+        <option value="pin">{t("Закрепить в углу","Pin to corner")}</option>
+        <option value="keys">{t("Только клавиши","Keyboard only")}</option>
+      </select>
+    </label>
+    <label>{t("Громкость сигналов","Cue volume")}
+      <input type="range" value={volume} onChange={e=>{setVolume(e.target.valueAsNumber);localStorage.setItem("cue",e.target.value)}}/>
+      {volume}%
+    </label>
+  </details>;
+}
+
+export function Floating(){
+  const [state,setState]=useState<Status>({snapshot:{phase:"off",level:0},mode:"keys",ru:false});
+  const [dismissed,setDismissed]=useState(false);
+  const [seconds,setSeconds]=useState(0);
+  const channel=useRef<BroadcastChannel|null>(null);
+  useEffect(()=>{
+    const c=new BroadcastChannel(bus);
+    channel.current=c;
+    c.onmessage=({data})=>{setState(data);setDismissed(false)};
+    c.postMessage("ready");
+    return ()=>c.close();
+  },[]);
+  const {snapshot,mode,ru}=state;
+  const {phase,text,error,level}=snapshot;
+  const view=overlayView(mode,dismissed ? {phase:"off",level:0} : snapshot);
+  const t:Translate=(r,e)=>ru?r:e;
+  useEffect(()=>{
+    if (!isTauri()) return;
+    const place=()=>void invoke("place_overlay",{view,pinned:mode==="pin"}).catch(console.error);
+    place();
+    if (view!=="hidden" && mode!=="pin") {
+      const id=setInterval(place,400);
+      return ()=>clearInterval(id);
+    }
+  },[mode,view]);
+  useEffect(()=>{
+    if(phase!=="recording" && phase!=="testing") return;
+    const start=Date.now();
+    setSeconds(0);
+    const id=setInterval(()=>setSeconds(Math.floor((Date.now()-start)/1000)),500);
+    return ()=>clearInterval(id);
+  },[phase]);
+  const send=(cmd:string)=>channel.current?.postMessage(cmd);
+  if(view==="hidden") return null;
+  if(view==="button") return <button className="float-mic" aria-label={t("Начать диктовку","Start dictation")} onClick={()=>send("toggle")}><Icon name="mic"/></button>;
+  return <div className="float-panel">
+    <div>
+      {phase==="recording" && <button onClick={()=>send("toggle")}>{t("Стоп","Stop")}</button>}
+      <strong>{phase==="processing" ? t("Обработка…","Processing…") :
+        phase==="opening" ? t("Запуск…","Starting…") : phase==="off" ?
+        (error ? t("Ошибка записи","Capture error") : t("Текст","Transcript")) :
+        Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")}</strong>
+      <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
+    </div>
+    {text || error ? <div className="float-text">{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text}</div> :
+      <div className="float-level">{Array.from({length:24},(_,i)=><i key={i} style={{height:2+Math.min(100,level)*(.12+.26*Math.cos(i*2)**2)}}/>)}{Math.round(level)}%</div>}
+  </div>;
+}

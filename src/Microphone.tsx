@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { recording, type Capture } from "./recording";
 
+import { OverlayControl } from "./Floating";
 import { Shortcuts } from "./ShortcutsPanel";
 import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
 
@@ -68,7 +69,7 @@ export function Microphone({t, page, open}: {t: Translate; page: string; open: (
       void recorder[action]();
     }
   }
-  const shortcuts = <Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/>;
+  const shortcuts = <><OverlayControl t={t} visible={visible} snapshot={snapshot} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
   if (!visible) return <>{shortcuts}</>;
   const deviceHelp = t("Подключите микрофон, разрешите доступ для классических приложений в параметрах Windows и обновите список.",
     "Reconnect your microphone, allow desktop microphone access in Windows settings and refresh the list.");

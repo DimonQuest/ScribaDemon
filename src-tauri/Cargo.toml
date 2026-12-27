@@ -16,3 +16,10 @@ serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[dependencies.scriba-speech]
+path = "speech"
+
+[workspace]
+members = ["speech"]
+resolver = "2"

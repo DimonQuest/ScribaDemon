@@ -6,6 +6,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { changeSetting } from "./settings";
 import { Diagnostics } from "./DiagnosticsPanel";
 import { Microphone } from "./Microphone";
+import { Drafts } from "./Drafts";
 import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscriptPreferences, type TranscriptPreferences } from "./TranscriptSettings";
 import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
@@ -160,6 +161,7 @@ function App() {
         onChange={mode => updateTranscript({...transcript, mode})}/> :
       page === "dictionary" ? <DictionarySettings t={t} rules={transcript.dictionary}
         onChange={dictionary => updateTranscript({...transcript, dictionary})}/> :
+      page === "drafts" ? <Drafts t={t}/> :
       (page === "mic" || page === "dictation" || page === "keys") ? null : page === "diagnostics" ? <Diagnostics t={t}/> : page === "about" ?
         <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
           <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :

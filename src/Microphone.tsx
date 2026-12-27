@@ -4,6 +4,7 @@ import { recording, type Capture } from "./recording";
 
 import {retention} from "./profiles";
 import { DeliveryNotice, Unsent } from "./DeliveryNotice";
+import { SaveDraft } from "./Drafts";
 import { OverlayControl } from "./Floating";
 import { Shortcuts } from "./ShortcutsPanel";
 import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
@@ -173,6 +174,7 @@ export function Microphone({t, page, open, format}: {
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
       <div className="transcript">{(snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}</div>
       <DeliveryNotice key={snapshot.session} snapshot={snapshot} confirm={recorder.confirm} t={t}/>
+      <SaveDraft key={snapshot.session ?? text} t={t} text={snapshot.rendered ?? format(text)}/>
     </div>}
     <Unsent items={unsent} dismiss={dismiss} t={t}/>
   </section></>;

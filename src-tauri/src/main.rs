@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod diagnostics;
+mod draft_commands;
 mod microphone;
 mod profiles;
 mod delivery;
@@ -55,6 +56,8 @@ fn main() {
         .manage(delivery::Delivery::default())
         .manage(hotkeys::Hotkeys::new())
         .invoke_handler(tauri::generate_handler![
+            draft_commands::list_drafts, draft_commands::save_draft,
+            draft_commands::delete_draft, draft_commands::draft_retention,
             diagnostics::diagnostics,
             profiles::set_retention,
             overlay::place_overlay,
@@ -73,6 +76,9 @@ fn main() {
             let settings = Preferences::open(&path.join("settings.sqlite"))?;
             let hidden = settings.start_hidden()?;
             app.manage(Mutex::new(settings));
+            let drafts = scribademon::drafts::DraftStore::open(&path.join("drafts.sqlite"))
+                .map_err(std::io::Error::other)?;
+            app.manage(draft_commands::Drafts::new(drafts));
 
             let open = MenuItem::with_id(app, "open", "Открыть ScribaDemon", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;

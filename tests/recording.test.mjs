@@ -86,6 +86,55 @@ test("automatic end of speech finalizes once even with overlapping polls", async
   assert.equal(recorder.state().text, "done");
 });
 
+test("failed delivery preserves the transcript and never retries automatically", async () => {
+  const calls = [];
+  const recorder = recording({
+    start: async () => 55,
+    stop: async () => "one",
+    format: text => text + ".",
+    deliver: async (id, text) => { calls.push([id, text]); throw "timeout"; }
+  });
+  await recorder.start(null, "english");
+  await recorder.stop();
+  await recorder.stop();
+  assert.deepEqual(calls, [[55, "one."]]);
+  assert.equal(recorder.state().text, "one");
+  assert.equal(recorder.state().receipt, "unknown");
+});
+
+test("Esc during transcription prevents all insertion attempts", async () => {
+  let complete;
+  let calls = 0;
+  const recorder = recording({
+    start: async () => 55,
+    stop: () => new Promise(resolve => { complete = resolve; }),
+    deliver: async () => { calls++; return "inserted"; }
+  });
+  await recorder.start(null, "english");
+  const pending = recorder.stop();
+  await recorder.cancel();
+  complete("cancelled");
+  await pending;
+  assert.equal(calls, 0);
+});
+
+test("only explicit confirmation retries a changed selection", async () => {
+  const calls = [];
+  const recorder = recording({
+    start: async () => 52,
+    stop: async () => "ready",
+    deliver: async (id, text, confirmed) => {
+      calls.push(confirmed);
+      return confirmed ? "inserted" : "confirm";
+    }
+  });
+  await recorder.start(null, "english");
+  await recorder.stop();
+  assert.equal(recorder.state().receipt, "confirm");
+  await recorder.confirm(52);
+  await recorder.confirm(52);
+  assert.deepEqual(calls, [false,true]);
+});
 test("streaming preview cannot update a new recording after cancellation", async () => {
   let release, requested;
   const ready = new Promise(resolve => { requested = resolve; });

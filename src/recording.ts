@@ -1,4 +1,9 @@
+export type Receipt = "inserted" | "confirm" | "manual" | "unknown";
 export type Capture = {
+  receipt?: Receipt;
+  rendered?: string;
+  session?: number;
+  delivering?: boolean;
   phase: "off" | "opening" | "testing" | "recording" | "processing";
   level: number;
   text?: string;
@@ -7,6 +12,8 @@ export type Capture = {
 };
 
 type Backend = {
+  format?(text:string): string;
+  deliver?(id:number, text:string, confirm:boolean): Promise<Receipt>;
   start(device: string | null, model: string | null): Promise<number>;
   level(id: number): Promise<number | null>;
   preview?(id: number): Promise<string>;
@@ -42,6 +49,7 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       }
     },
     async cancel() {
+      if (current.delivering) return;
       const generation = ++version;
       const session = id;
       id = undefined;
@@ -74,6 +82,13 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
         await api.cancel(session).catch(() => {});
       }
     },
+    async confirm(session: number) {
+      if (!api.deliver || current.receipt !== "confirm" || current.session !== session || !current.rendered || current.delivering) return;
+      const previous = current;
+      show({...previous, phase:"processing", delivering:true});
+      const receipt = await api.deliver(session, previous.rendered!, true).catch(() => "unknown" as const);
+      show({...previous, receipt});
+    },
     async stop() {
       if (id === undefined) return;
       const session = id;
@@ -82,7 +97,18 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       show({phase:"processing", level:0});
       try {
         const text = await api.stop(session);
-        if (generation === version) show({phase:"off", level:0, text});
+        if (generation !== version) return;
+        if (!api.deliver || !text.trim()) return show({phase:"off", level:0, text});
+        let rendered = text;
+        let receipt: Receipt = "manual";
+        try {
+          rendered = api.format ? api.format(text) : text;
+          if (rendered.trim()) {
+            show({...current, delivering:true});
+            receipt = await api.deliver(session, rendered, false).catch(() => "unknown" as const);
+          }
+        } catch { receipt = "unknown"; }
+        show({phase:"off", level:0, text, rendered, session, receipt});
       } catch (e) {
         if (generation === version) fail(e);
       }

@@ -1,0 +1,97 @@
+import { useState, useEffect } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { recording, type Capture } from "./recording";
+
+type Translate = (ru: string, en: string) => string;
+
+export function Microphone({t}: {t: Translate}) {
+  const [snapshot, setSnapshot] = useState<Capture>({phase:"off", level:0});
+  const [recorder] = useState(() => recording({
+    start: (device, model) => invoke("start_capture", {device, model}),
+    level: id => invoke("capture_level", {id}),
+    cancel: id => invoke("cancel_capture", {id}),
+    stop: id => invoke("stop_capture", {id})
+  }, setSnapshot));
+  const [devices, setDevices] = useState<string[]>([]);
+  const [listingFailed, setListingFailed] = useState(false);
+  const [device, setDevice] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState("");
+  const desktop = isTauri();
+  function refresh() {
+    if (!desktop) return;
+    invoke<string[]>("microphones").then(names => {
+      setListingFailed(false);
+      setDevices(names);
+    }).catch(() => setListingFailed(true));
+  }
+  useEffect(() => {
+    refresh();
+    if (desktop) invoke<string[]>("local_speech_models").then(paths => {
+      setModels(paths);
+      setModel(current => current || paths[0] || "");
+    }).catch(() => {});
+    return () => { void recorder.cancel(); };
+  }, [recorder]);
+  const {phase, level, text, error} = snapshot;
+  const live = phase === "recording" || phase === "testing";
+  const busy = phase !== "off";
+  useEffect(() => {
+    if (!live) return;
+    const handle = window.setInterval(() => { void recorder.poll(); }, 100);
+    return () => window.clearInterval(handle);
+  }, [live, recorder]);
+
+  const deviceHelp = t("Подключите микрофон, разрешите доступ для классических приложений в параметрах Windows и обновите список.",
+    "Reconnect your microphone, allow desktop microphone access in Windows settings and refresh the list.");
+  const errors: Record<string, string> = {
+    duplicate: t("Несколько микрофонов с одним именем. Переименуйте устройство в Windows.", "Duplicate microphone name. Rename the device in Windows."),
+    expired: t("Сеанс завершён. Начните заново.", "Session ended. Start again."),
+    busy: t("Микрофон уже используется. Повторите попытку.", "Microphone busy. Try again."),
+    format: t("Выберите формат 16 бит или 32 бита float в Windows.", "Select 16-bit or 32-bit float format in Windows."),
+    model: t("Укажите локальную папку распакованной модели Vosk.", "Enter the local folder of an extracted Vosk model."),
+    runtime: t("Проверьте установку библиотек Vosk рядом с приложением.", "Check the Vosk libraries next to the application."),
+    recognition: t("Не удалось распознать речь. Проверьте модель.", "Speech recognition failed. Check your model."),
+    limit: t("Превышено 30 минут. Запись сброшена.", "30-minute limit exceeded. Recording discarded.")
+  };
+  return <section className="capture">
+    <label>{t("Устройство ввода", "Input device")}
+      <select value={device} disabled={busy || !desktop} onChange={event => setDevice(event.target.value)}>
+        <option value="">{t("По умолчанию в Windows", "Windows default")}</option>
+        {device && !devices.includes(device) && <option value={device}>{device} · {t("Недоступен", "Unavailable")}</option>}
+        {devices.map((name, i) => <option key={i}>{name}</option>)}
+      </select>
+    </label>
+    <div className="actions">
+      <button disabled={busy || !desktop} onClick={refresh}>{t("Обновить список", "Refresh devices")}</button>
+      <button disabled={busy || !desktop} onClick={() => recorder.start(device || null, null)}>{t("Проверить микрофон", "Test microphone")}</button>
+    </div>
+    {listingFailed && <p role="alert">{deviceHelp}</p>}
+    <label>{t("Папка модели Vosk", "Vosk model folder")}
+      <input type="text" list="models" disabled={busy || !desktop} value={model}
+        placeholder="C:\Models\vosk-model-small-ru-0.22" spellCheck={false} onChange={e => setModel(e.target.value)}/>
+      <datalist id="models">{models.map(path => <option key={path} value={path}/>)}</datalist>
+    </label>
+    <small>{t("Аудио не сохраняется. Остановите запись в течение 30 минут. При выходе из раздела запись отменяется.",
+      "Audio stays in memory. Stop within 30 minutes. Leaving this section cancels recording.")}</small>
+    <div className="meter">
+      <span role="status">{{
+        off:t("Микрофон выключен", "Microphone off"), testing:t("Проверка уровня", "Testing level"),
+        recording:t("Идёт запись", "Recording"), opening:t("Подключение…", "Opening…"),
+        processing:t("Распознавание…", "Transcribing…")
+      }[phase]}</span>
+      <progress aria-label={t("Уровень", "Input level")} value={level} max={100}/>
+    </div>
+    <div className="actions">
+      {busy ? <>
+        {phase === "recording" && <button className="primary" onClick={() => recorder.stop()}>{t("Остановить и распознать", "Stop and transcribe")}</button>}
+        <button onClick={() => recorder.cancel()}>{phase === "testing" ? t("Завершить проверку","End test") : t("Отменить","Cancel")}</button>
+      </> : <button className="primary" disabled={!desktop || !model.trim()} onClick={() => recorder.start(device || null, model.trim())}>
+        {t("Начать диктовку", "Start dictation")}</button>}
+    </div>
+    {!desktop && <small>{t("Запись доступна в приложении Windows.", "Recording requires the Windows application.")}</small>}
+    {error && <p role="alert">{errors[error] || deviceHelp}</p>}
+    {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
+      <div className="transcript">{text || t("Речь не обнаружена.", "No speech detected.")}</div></div>}
+  </section>;
+}

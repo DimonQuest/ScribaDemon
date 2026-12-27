@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod microphone;
 use scribademon::Preferences;
 use std::sync::Mutex;
 use tauri::{
@@ -44,7 +45,13 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![start_hidden, set_start_hidden, autostart, set_autostart])
+        .manage(microphone::Recorder::default())
+        .invoke_handler(tauri::generate_handler![
+            start_hidden, set_start_hidden, autostart, set_autostart,
+            microphone::microphones, microphone::local_speech_models,
+            microphone::start_capture, microphone::capture_level,
+            microphone::cancel_capture, microphone::stop_capture
+        ])
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&path)?;
@@ -84,9 +91,11 @@ fn main() {
             if window.label() != "main" { return; }
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
+                    window.state::<microphone::Recorder>().cancel_all();
                     if window.hide().is_ok() { api.prevent_close(); }
                 }
                 WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+                    window.state::<microphone::Recorder>().cancel_all();
                     let _ = window.hide();
                 }
                 _ => {}

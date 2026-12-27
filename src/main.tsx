@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { changeSetting } from "./settings";
+import { Microphone } from "./Microphone";
 import logo from "./logo.svg";
 import "./style.css";
 
@@ -100,9 +101,9 @@ function App() {
       {page === "home" ? <>
         <div className="hero">
           <Wave/>
-          <h2>{t("Диктовка пока недоступна", "Dictation unavailable")}</h2>
-          <p>{t("Распознавание речи ещё не подключено.", "Speech recognition is not connected yet.")}</p>
-          <button disabled><Icon name="mic"/>{t("Начать диктовку", "Start dictation")}</button>
+          <h2>{t("Локальная диктовка", "Local dictation")}</h2>
+          <p>{t("Выберите микрофон и папку модели Vosk.", "Select a microphone and Vosk model folder.")}</p>
+          <button onClick={() => setPage("dictation")}><Icon name="mic"/>{t("Настроить диктовку", "Set up dictation")}</button>
         </div>
         <h3>{t("Состояние", "Status")}</h3>
         <div className="grid">
@@ -143,13 +144,11 @@ function App() {
           </label>
         </section>
         {failed && <p role="alert">{t("Не удалось сохранить изменения.","Could not save your changes.")}</p>}
-      </> : page === "about" ?
+      </> : (page === "mic" || page === "dictation") ? <Microphone t={t}/> : page === "about" ?
         <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
           <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :
         <section>
           <h2>{t("Раздел в разработке", "Under development")}</h2>
-          {page === "mic" && <><p>{t("Микрофон выключен. Проверка записи пока недоступна.", "Microphone off. Recording tests are unavailable.")}</p>
-            <button disabled><Icon name="mic"/>{t("Проверить микрофон", "Test microphone")}</button></>}
           {page === "api" && <p>{t("Внешние сервисы отключены.", "External services are off.")}</p>}
           {page === "models" && <p>{t("Модель не выбрана. Установка пока недоступна.", "No model selected. Installation is unavailable.")}</p>}
         </section>}

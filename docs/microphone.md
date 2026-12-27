@@ -1,0 +1,17 @@
+# Микрофон и локальная диктовка
+
+В «Диктовке» или «Микрофоне» выберите устройство. Для проверки уровня нажмите «Проверить микрофон», произнесите фразу и завершите проверку. Этот режим измеряет уровень без накопления записи. При отсутствии сигнала разрешите доступ к микрофону для классических приложений в параметрах Windows и обновите список.
+
+Для распознавания выберите папку распакованной модели Vosk, содержащую файлы am/final.mdl и conf/model.conf. Язык задаётся моделью. В отладочной сборке список включает локальные модели из [стенда испытаний](../tools/engines/README.md). Для обычной сборки положите проверенные библиотеки Vosk 0.3.45 x64 (libvosk.dll, libgcc_s_seh-1.dll, libstdc++-6.dll и libwinpthread-1.dll) в подпапку vosk рядом с исполняемым файлом. Установщик пока не добавляет их автоматически.
+
+«Начать диктовку» включает захват. «Остановить и распознать» освобождает микрофон и запускает распознавание в отдельном потоке. Результат можно выделить и скопировать. При отмене, сворачивании приложения или переходе в другой раздел активная запись сбрасывается. После остановки отмена скрывает запоздалый результат, уже запущенное вычисление заканчивается в фоне. Аудио хранится в памяти, максимум 30 минут. При превышении лимита запись сбрасывается. Формат ввода Windows должен быть float32 или PCM16.
+
+## Проверка на оборудовании
+
+С согласия владельца устройства проверьте поступление сигнала после явного нажатия кнопки, выключение индикатора Windows при остановке и отмене, доступность другого приложения сразу после остановки, обработку отключения USB-микрофона и запрета доступа Windows. Сравните результаты двух коротких диктовок на русском и английском с соответствующими моделями. Автотесты используют синтетические буферы и не открывают устройство.
+
+## English
+
+In Dictation or Microphone choose an input and press Test microphone to check the level. If access fails, enable desktop microphone access in Windows and refresh the list. Select the local folder containing your extracted Vosk model. The model determines the language. Place the trusted Vosk 0.3.45 x64 DLLs listed above in a vosk subfolder next to the executable. Debug builds also discover the local benchmark cache.
+
+Press Start dictation, speak, then Stop and transcribe. Select the resulting text to copy it. Audio stays in memory. Cancel, leaving this screen, minimizing or reaching the 30-minute limit discards the active recording. Cancelling during recognition suppresses the result while the computation finishes. Windows input formats supported are float32 and PCM16.

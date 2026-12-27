@@ -19,6 +19,7 @@ enum Finish {
 }
 
 struct Session {
+    anchor: Option<crate::delivery::Anchor>,
     id: u32,
     level: Arc<AtomicU8>,
     end: mpsc::Sender<Finish>,
@@ -221,6 +222,11 @@ pub fn start_capture(
         }
     }
     let keep = model.is_some();
+    let anchor = if keep {
+        crate::delivery::Anchor::begin()
+    } else {
+        None
+    };
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let level = Arc::new(AtomicU8::new(0));
     let meter = level.clone();
@@ -242,6 +248,7 @@ pub fn start_capture(
         return Err(worker.join().ok().and_then(Result::err).unwrap_or("device"));
     }
     *guard = Some(Session {
+        anchor,
         id,
         level,
         end,
@@ -254,7 +261,10 @@ pub fn start_capture(
 #[tauri::command]
 pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<Option<u8>> {
     let mut guard = state.0.lock().map_err(|_| "device")?;
-    let session = guard.as_ref().filter(|s| s.id == id).ok_or("expired")?;
+    let session = guard.as_mut().filter(|s| s.id == id).ok_or("expired")?;
+    if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
+        session.anchor = None;
+    }
     let finished = session.worker.is_finished();
     // The automatic stop marker must survive concurrent level polls.
     let Ok(level) = session
@@ -282,8 +292,15 @@ pub fn cancel_capture(state: State<'_, Recorder>, id: u32) -> Outcome<()> {
 }
 
 #[tauri::command]
-pub async fn stop_capture(state: State<'_, Recorder>, id: u32) -> Outcome<String> {
-    let session = state.take(id)?;
+pub async fn stop_capture(
+    app: tauri::AppHandle,
+    state: State<'_, Recorder>,
+    id: u32,
+) -> Outcome<String> {
+    let mut session = state.take(id)?;
+    if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
+        session.anchor = None;
+    }
     let _ = session.end.send(Finish::Stop);
     tauri::async_runtime::spawn_blocking(move || {
         let input = session
@@ -298,9 +315,13 @@ pub async fn stop_capture(state: State<'_, Recorder>, id: u32) -> Outcome<String
             SpeechError::EngineUnavailable => "runtime",
             _ => "model",
         })?;
-        engine
+        let text = engine
             .transcribe(input.samples())
-            .map_err(|_| "recognition")
+            .map_err(|_| "recognition")?;
+        use tauri::Manager;
+        app.state::<crate::delivery::Delivery>()
+            .ready(id, session.anchor);
+        Ok(text)
     })
     .await
     .map_err(|_| "recognition")?

@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { recording, type Capture } from "./recording";
 
+import { DeliveryNotice, Unsent } from "./DeliveryNotice";
 import { Shortcuts } from "./ShortcutsPanel";
 import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
 
@@ -14,6 +15,16 @@ export function Microphone({t, page, open, format}: {
   format: (text: string) => string;
 }) {
   const held = useRef(false);
+  const formatter = useRef(format);
+  formatter.current = format;
+  const [unsent, setUnsent] = useState(new Map<number,string>());
+  function dismiss(id:number) {
+    setUnsent(previous => {
+      const updated = new Map(previous);
+      updated.delete(id);
+      return updated;
+    });
+  }
   const visible = page === "mic" || page === "dictation";
   const [snapshot, setSnapshot] = useState<Capture>({phase:"off", level:0});
   const audio = useRef({suppress:false, pause:0});
@@ -21,8 +32,16 @@ export function Microphone({t, page, open, format}: {
     start: (device, model) => invoke("start_capture", {device, model, ...audio.current}),
     level: id => invoke("capture_level", {id}),
     cancel: id => invoke("cancel_capture", {id}),
+    format: text => formatter.current(text),
+    deliver: (id, text, confirm) => invoke("deliver_capture", {id,text,confirm}),
     stop: id => invoke("stop_capture", {id})
-  }, setSnapshot));
+  }, next => {
+    setSnapshot(next);
+    const {session,receipt,rendered} = next;
+    if (session === undefined || !receipt || !rendered || next.delivering) return;
+    if (receipt === "inserted") dismiss(session);
+    else setUnsent(previous => new Map(previous).set(session, rendered));
+  }));
   const [devices, setDevices] = useState<string[]>([]);
   const [listingFailed, setListingFailed] = useState(false);
   const [device, setDevice] = useState("");
@@ -127,13 +146,16 @@ export function Microphone({t, page, open, format}: {
     <div className="actions">
       {busy ? <>
         {phase === "recording" && <button className="primary" onClick={() => recorder.stop()}>{t("Остановить и распознать", "Stop and transcribe")}</button>}
-        <button onClick={() => recorder.cancel()}>{phase === "testing" ? t("Завершить проверку","End test") : t("Отменить","Cancel")}</button>
+        <button disabled={snapshot.delivering} onClick={() => recorder.cancel()}>{phase === "testing" ? t("Завершить проверку","End test") : t("Отменить","Cancel")}</button>
       </> : <button className="primary" disabled={!desktop || !model.trim()} onClick={() => recorder.start(device || null, model.trim())}>
         {t("Начать диктовку", "Start dictation")}</button>}
     </div>
     {!desktop && <small>{t("Запись доступна в приложении Windows.", "Recording requires the Windows application.")}</small>}
     {error && <p role="alert">{errors[error] || deviceHelp}</p>}
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
-      <div className="transcript">{format(text) || t("Речь не обнаружена.", "No speech detected.")}</div></div>}
+      <div className="transcript">{(snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}</div>
+      <DeliveryNotice key={snapshot.session} snapshot={snapshot} confirm={recorder.confirm} t={t}/>
+    </div>}
+    <Unsent items={unsent} dismiss={dismiss} t={t}/>
   </section></>;
 }

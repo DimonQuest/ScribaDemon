@@ -14,6 +14,8 @@ $env:ASR_MODEL = "work/cache/vosk-model-small-ru-0.22"
 
 ## Дополнительные движки
 
+Для [проверенного варианта Whisper tiny на CPU](whisper-tiny.md) приведены отдельные команды, контрольные суммы и результаты сравнения с Vosk.
+
 Запустите setup.ps1 отдельно с -Engine whisper и -Engine gigaam. Для второго потребуется Git. Пример конфигурации в [neural.example.json](neural.example.json). До запуска получите проверенные веса с подходящей лицензией отдельно.
 
 - Для [faster-whisper](https://github.com/SYSTRAN/faster-whisper) нужен локальный каталог модели CTranslate2 с файлом tokenizer.json. Пример рассчитан на [small](https://huggingface.co/Systran/faster-whisper-small).

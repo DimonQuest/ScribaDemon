@@ -36,6 +36,7 @@ def load(engine, device, model):
         for name in ("model.bin", "config.json", "tokenizer.json"):
             if not (model / name).is_file():
                 raise FileNotFoundError(model / name)
+        import numpy as np
         from faster_whisper import WhisperModel
 
         whisper = WhisperModel(str(model), device=device, local_files_only=True,
@@ -43,7 +44,12 @@ def load(engine, device, model):
 
         def transcribe(audio, language):
             hint = language if language in {"ru", "en"} else None
-            segments, _ = whisper.transcribe(str(audio), language=hint)
+            # Input is validated mono PCM16 at 16 kHz. Avoid a second decoder
+            # and its PyAV-specific container metadata options.
+            with wave.open(str(audio)) as src:
+                pcm = src.readframes(src.getnframes())
+            samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+            segments, _ = whisper.transcribe(samples, language=hint)
             return "".join(segment.text for segment in segments).strip()
 
         return transcribe, version("faster-whisper")

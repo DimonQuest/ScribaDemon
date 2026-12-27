@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {invoke, isTauri} from "@tauri-apps/api/core";
 import "./models.css";
+import {liteModel,retention} from "./profiles";
 
 type Status = {
   catalog: {name:string; size:number}[];
@@ -14,6 +15,19 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
   const [error,setError]=useState("");
   const [confirm,setConfirm]=useState<number>();
   const desktop=isTauri();
+  const [idle,setIdle]=useState(()=>String(retention(localStorage.getItem("profile.idle")) ?? "always"));
+  const [pending,setPending]=useState("");
+  const [selected,setSelected]=useState(()=>localStorage.getItem("profile.path"));
+  useEffect(()=>{
+    if(!pending || !state)return;
+    const path=liteModel(pending,state.installed,false);
+    if(path){
+      localStorage.setItem("profile.path",path);
+      setSelected(path);
+      window.dispatchEvent(new Event("lite-ready"));
+      setPending("");
+    }else if(state.error)setPending("");
+  },[pending,state]);
   const refresh=()=>invoke<Status>("model_status").then(setState).catch(()=>setError("disk"));
   useEffect(()=>{
     if(!desktop)return;
@@ -39,6 +53,30 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
     busy:t("Дождитесь окончания операции.","Wait for the current operation to finish.")
   };
   return <div className="model-list">
+    <section>
+      <h3>{t("Профиль качества","Quality profile")}</h3>
+      <p>{t("Lite использует компактные модели Vosk на CPU. Новая модель применяется после окончания сеанса. Balanced и Quality пока недоступны.","Lite uses small Vosk models on CPU. Changes apply when the session ends. Balanced and Quality are unavailable.")}</p>
+      {state?.catalog.map(({name})=>{
+        const ready=liteModel(name,state.installed,false);
+        return <button key={name} disabled={!!state.active} onClick={()=>{
+          setPending(name);
+          if(!ready)void act("start",name);
+        }}>Lite · {name.includes("-ru-")?"RU":"EN"} · {ready ? selected===ready?t("Выбрано","Selected"):t("Применить","Apply"):t("Скачать и выбрать","Download and select")}</button>
+      })}
+      <label>{t("Выгрузка модели из RAM","Unload weights from RAM")}
+        <select value={idle} disabled={!desktop} onChange={async e=>{
+          const next=e.target.value;
+          try {
+            await invoke("set_retention",{minutes:retention(next)});
+            localStorage.setItem("profile.idle",next);setIdle(next);
+          }catch{setError("disk")}
+        }}>
+          <option value="0">{t("Сразу после сеанса","After each session")}</option>
+          {[1,5,15,30].map(m=><option key={m} value={m}>{m} {t("мин","min")}</option>)}
+          <option value="always">{t("Оставлять в памяти","Keep loaded")}</option>
+        </select>
+      </label>
+    </section>
     <h3>{t("Распознавание речи · Vosk","Speech recognition · Vosk")}</h3>
     {!desktop && <p>{t("Каталог доступен в приложении Windows.","Open the Windows app to manage models.")}</p>}
     {problem && <p role="alert">{messages[problem]||t("Операция не выполнена.","Operation failed.")}</p>}
@@ -57,7 +95,7 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
          {active?<button disabled={state.verifying} onClick={()=>act("pause",name)}>{t("Пауза","Pause")}</button>:
           <button className="primary" disabled={!!state.active} onClick={()=>act("start",name)}>
            {bytes?t("Продолжить","Resume"):verified?t("Переустановить","Reinstall"):t("Скачать","Download")}</button>}
-         {(active||bytes>0)&&<button disabled={!!state.active&&(!active||state.verifying)} onClick={()=>act("cancel",name)}>{t("Отменить","Cancel")}</button>}
+         {(active||bytes>0)&&<button disabled={!!state.active&&(!active||state.verifying)} onClick={()=>{setPending("");void act("cancel",name)}}>{t("Отменить","Cancel")}</button>}
         </div>
       </section>
     })}

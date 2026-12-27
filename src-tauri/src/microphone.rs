@@ -135,6 +135,7 @@ fn selected(name: Option<String>) -> Outcome<cpal::Device> {
 }
 
 fn capture(
+    cache: &mut crate::profiles::Cache,
     device: Option<String>,
     model: Option<PathBuf>,
     (suppress, pause): (bool, Option<u8>),
@@ -199,18 +200,21 @@ fn capture(
     stream.play().map_err(|_| "device")?;
     opened.send(()).map_err(|_| "expired")?;
     let loading = Instant::now();
-    let mut engine = model
-        .as_deref()
-        .map(|path| {
-            Vosk::open(&runtime()?, path).map_err(|err| match err {
+    let mut engine = if let Some(path) = model.as_ref() {
+        if cache.as_ref().map(|(key, _)| key) != Some(path) {
+            let loaded = Vosk::open(&runtime()?, path).map_err(|err| match err {
                 SpeechError::EngineUnavailable => "runtime",
                 _ => "model",
-            })
-        })
-        .transpose()?;
+            })?;
+            *cache = Some((path.clone(), loaded));
+        }
+        cache.as_mut().map(|(_, engine)| engine)
+    } else {
+        None
+    };
     let mut decoder = engine
         .as_ref()
-        .map(Vosk::stream)
+        .map(|engine| engine.stream())
         .transpose()
         .map_err(|_| "recognition")?;
     let mut compute = loading.elapsed();
@@ -312,16 +316,19 @@ pub fn start_capture(
     let failures = end.clone();
     let (opened, ready) = mpsc::channel();
     let worker = thread::spawn(move || {
-        capture(
-            device,
-            model,
-            (suppress.unwrap_or(false), pause),
-            meter,
-            failures,
-            signals,
-            opened,
-            worker_preview,
-        )
+        crate::profiles::run(move |cache| {
+            capture(
+                cache,
+                device,
+                model,
+                (suppress.unwrap_or(false), pause),
+                meter,
+                failures,
+                signals,
+                opened,
+                worker_preview,
+            )
+        })
     });
     if ready.recv().is_err() {
         return Err(worker.join().ok().and_then(Result::err).unwrap_or("device"));

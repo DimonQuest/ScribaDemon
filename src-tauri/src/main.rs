@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod microphone;
+mod profiles;
 mod catalog;
 mod overlay;
 mod hotkeys;
@@ -53,6 +54,7 @@ fn main() {
         .manage(hotkeys::Hotkeys::new())
         .invoke_handler(tauri::generate_handler![
             diagnostics::diagnostics,
+            profiles::set_retention,
             overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
             catalog::model_status, catalog::model_action,
@@ -115,4 +117,3 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("Failed to start ScribaDemon");
 }
-

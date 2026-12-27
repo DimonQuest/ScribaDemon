@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { recording, type Capture } from "./recording";
 
+import {retention} from "./profiles";
 import { OverlayControl } from "./Floating";
 import { Shortcuts } from "./ShortcutsPanel";
 import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
@@ -29,7 +30,21 @@ export function Microphone({t, page, open, format}: {
   const [listingFailed, setListingFailed] = useState(false);
   const [device, setDevice] = useState("");
   const [models, setModels] = useState<string[]>([]);
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(()=>localStorage.getItem("profile.path") || "");
+  const [queued,setQueued]=useState("");
+  useEffect(()=>{
+    if (!isTauri()) return;
+    void invoke("set_retention",{minutes:retention(localStorage.getItem("profile.idle"))}).catch(console.error);
+    const apply=()=>setQueued(localStorage.getItem("profile.path") || "");
+    window.addEventListener("lite-ready",apply);
+    return ()=>window.removeEventListener("lite-ready",apply);
+  },[]);
+  useEffect(()=>{
+    if (queued && snapshot.phase==="off") {
+      setModel(queued);
+      setQueued("");
+    }
+  },[queued,snapshot.phase]);
   const desktop = isTauri();
   function refresh() {
     if (!desktop) return;
@@ -113,7 +128,7 @@ export function Microphone({t, page, open, format}: {
     {listingFailed && <p role="alert">{deviceHelp}</p>}
     <label>{t("Папка модели Vosk", "Vosk model folder")}
       <input type="text" list="models" disabled={busy || !desktop} value={model}
-        placeholder="C:\Models\vosk-model-small-ru-0.22" spellCheck={false} onChange={e => setModel(e.target.value)}/>
+        placeholder="C:\Models\vosk-model-small-ru-0.22" spellCheck={false} onChange={e => {localStorage.removeItem("profile.path");setModel(e.target.value)}}/>
       <datalist id="models">{models.map(path => <option key={path} value={path}/>)}</datalist>
     </label>
     <small>{t("Аудио не сохраняется. Остановите запись в течение 30 минут. При выходе из раздела запись отменяется.",

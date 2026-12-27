@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod diagnostics;
 mod microphone;
 mod overlay;
 mod hotkeys;
@@ -50,6 +51,7 @@ fn main() {
         .manage(microphone::Recorder::default())
         .manage(hotkeys::Hotkeys::new())
         .invoke_handler(tauri::generate_handler![
+            diagnostics::diagnostics,
             overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
             microphone::microphones, microphone::local_speech_models,

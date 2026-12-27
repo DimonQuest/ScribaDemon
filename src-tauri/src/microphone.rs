@@ -30,6 +30,16 @@ struct Session {
 pub struct Recorder(Mutex<Option<Session>>);
 
 impl Recorder {
+    pub fn status(&self) -> Option<&'static str> {
+        let session = self.0.lock().ok()?;
+        Some(match session.as_ref() {
+            None => "off",
+            Some(s) if s.worker.is_finished() => "off",
+            Some(s) if s.model.is_none() => "testing",
+            Some(_) => "recording",
+        })
+    }
+
     pub fn cancel_all(&self) {
         if let Ok(mut guard) = self.0.lock() {
             if let Some(session) = guard.take() {
@@ -284,6 +294,7 @@ pub fn cancel_capture(state: State<'_, Recorder>, id: u32) -> Outcome<()> {
 #[tauri::command]
 pub async fn stop_capture(state: State<'_, Recorder>, id: u32) -> Outcome<String> {
     let session = state.take(id)?;
+    let started = std::time::Instant::now();
     let _ = session.end.send(Finish::Stop);
     tauri::async_runtime::spawn_blocking(move || {
         let input = session
@@ -298,9 +309,11 @@ pub async fn stop_capture(state: State<'_, Recorder>, id: u32) -> Outcome<String
             SpeechError::EngineUnavailable => "runtime",
             _ => "model",
         })?;
-        engine
+        let result = engine
             .transcribe(input.samples())
-            .map_err(|_| "recognition")
+            .map_err(|_| "recognition")?;
+        crate::diagnostics::measured(input.samples().len(), started.elapsed());
+        Ok(result)
     })
     .await
     .map_err(|_| "recognition")?

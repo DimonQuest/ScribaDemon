@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod diagnostics;
 mod microphone;
+mod delivery;
 mod catalog;
 mod overlay;
 mod hotkeys;
@@ -49,14 +51,16 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(microphone::Recorder::default())
+        .manage(delivery::Delivery::default())
         .manage(hotkeys::Hotkeys::new())
         .invoke_handler(tauri::generate_handler![
+            diagnostics::diagnostics,
             overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
             catalog::model_status, catalog::model_action,
             microphone::microphones, microphone::local_speech_models,
-            microphone::start_capture, microphone::capture_level,
-            microphone::cancel_capture, microphone::stop_capture,
+            microphone::start_capture, microphone::capture_level, microphone::capture_preview,
+            microphone::cancel_capture, microphone::stop_capture, delivery::deliver_capture,
             hotkeys::configure_hotkeys, hotkeys::capture_indicator
         ])
         .setup(|app| {

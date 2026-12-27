@@ -7,6 +7,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
     thread,
+    time::{Duration, Instant},
 };
 use tauri::State;
 
@@ -19,17 +20,29 @@ enum Finish {
 }
 
 struct Session {
+    anchor: Option<crate::delivery::Anchor>,
     id: u32,
     level: Arc<AtomicU8>,
     end: mpsc::Sender<Finish>,
-    worker: thread::JoinHandle<Outcome<Option<Input>>>,
-    model: Option<PathBuf>,
+    worker: thread::JoinHandle<Outcome<Option<String>>>,
+    preview: Arc<Mutex<String>>,
+    dictation: bool,
 }
 
 #[derive(Default)]
 pub struct Recorder(Mutex<Option<Session>>);
 
 impl Recorder {
+    pub fn status(&self) -> Option<&'static str> {
+        let session = self.0.lock().ok()?;
+        Some(match session.as_ref() {
+            None => "off",
+            Some(s) if s.worker.is_finished() => "off",
+            Some(s) if !s.dictation => "testing",
+            Some(_) => "recording",
+        })
+    }
+
     pub fn cancel_all(&self) {
         if let Ok(mut guard) = self.0.lock() {
             if let Some(session) = guard.take() {
@@ -76,9 +89,11 @@ fn runtime() -> Outcome<PathBuf> {
 }
 
 #[tauri::command]
-pub fn local_speech_models(store:State<'_,scribademon::models::Store>) -> Vec<String> {
-    let registered=store.installed().unwrap_or_default();
-    if !registered.is_empty(){return registered.into_iter().map(|r|r.path).collect();}
+pub fn local_speech_models(store: State<'_, scribademon::models::Store>) -> Vec<String> {
+    let registered = store.installed().unwrap_or_default();
+    if !registered.is_empty() {
+        return registered.into_iter().map(|r| r.path).collect();
+    }
     #[cfg(debug_assertions)]
     {
         let root = cache();
@@ -122,19 +137,24 @@ fn selected(name: Option<String>) -> Outcome<cpal::Device> {
 
 fn capture(
     device: Option<String>,
-    keep: bool,
+    model: Option<PathBuf>,
     (suppress, pause): (bool, Option<u8>),
     level: Arc<AtomicU8>,
     end: mpsc::Sender<Finish>,
     signals: mpsc::Receiver<Finish>,
     opened: mpsc::Sender<()>,
-) -> Outcome<Option<Input>> {
+    preview: Arc<Mutex<String>>,
+) -> Outcome<Option<String>> {
     let device = selected(device)?;
     let format = device.default_input_config().map_err(|_| "device")?;
     let config = format.config();
     let buffer = Arc::new(Mutex::new(
-        Input::new(config.sample_rate.0, config.channels as usize, keep)
-            .processing(suppress, pause),
+        Input::new(
+            config.sample_rate.0,
+            config.channels as usize,
+            model.is_some(),
+        )
+        .processing(suppress, pause),
     ));
     let output = buffer.clone();
     let failure = end.clone();
@@ -179,18 +199,79 @@ fn capture(
     .map_err(|_| "device")?;
     stream.play().map_err(|_| "device")?;
     opened.send(()).map_err(|_| "expired")?;
-    let finish = signals.recv().map_err(|_| "device")?;
+    let loading = Instant::now();
+    let mut engine = model
+        .as_deref()
+        .map(|path| {
+            Vosk::open(&runtime()?, path).map_err(|err| match err {
+                SpeechError::EngineUnavailable => "runtime",
+                _ => "model",
+            })
+        })
+        .transpose()?;
+    let mut decoder = engine
+        .as_ref()
+        .map(Vosk::stream)
+        .transpose()
+        .map_err(|_| "recognition")?;
+    let mut compute = loading.elapsed();
+    let mut cursor = 0;
+    let finish = loop {
+        match signals.recv_timeout(Duration::from_millis(250)) {
+            Ok(signal) => break signal,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("device"),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Some(decoder) = decoder.as_mut() {
+                    let chunk = {
+                        let input = buffer.lock().map_err(|_| "device")?;
+                        input.samples()[cursor..].to_vec()
+                    };
+                    if !chunk.is_empty() {
+                        let started = Instant::now();
+                        decoder.push(&chunk).map_err(|_| "recognition")?;
+                        cursor += chunk.len();
+                        *preview.lock().map_err(|_| "device")? =
+                            decoder.preview().map_err(|_| "recognition")?;
+                        compute += started.elapsed();
+                    }
+                }
+            }
+        }
+    };
     drop(stream);
     match finish {
         Finish::Failed(reason) => Err(reason),
         Finish::Cancel => Ok(None),
         Finish::Stop => {
+            let started = Instant::now();
             let mut input = Arc::try_unwrap(buffer)
                 .map_err(|_| "device")?
                 .into_inner()
                 .map_err(|_| "device")?;
-            input.finish();
-            Ok(Some(input))
+            let text = if suppress {
+                // The filter uses the complete recording to preserve quieter
+                // syllables immediately before and after a louder frame.
+                drop(decoder);
+                input.finish();
+                match engine.as_mut() {
+                    Some(engine) => engine
+                        .transcribe(input.samples())
+                        .map_err(|_| "recognition")?,
+                    None => String::new(),
+                }
+            } else if let Some(mut decoder) = decoder {
+                decoder
+                    .push(&input.samples()[cursor..])
+                    .map_err(|_| "recognition")?;
+                decoder.finish().map_err(|_| "recognition")?
+            } else {
+                String::new()
+            };
+            if model.is_some() {
+                let latency = started.elapsed();
+                crate::diagnostics::measured(input.samples().len(), compute + latency, latency);
+            }
+            Ok(Some(text))
         }
     }
 }
@@ -222,9 +303,16 @@ pub fn start_capture(
             return Err("runtime");
         }
     }
-    let keep = model.is_some();
+    let anchor = if model.is_some() {
+        crate::delivery::Anchor::begin()
+    } else {
+        None
+    };
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dictation = model.is_some();
     let level = Arc::new(AtomicU8::new(0));
+    let preview = Arc::new(Mutex::new(String::new()));
+    let worker_preview = preview.clone();
     let meter = level.clone();
     let (end, signals) = mpsc::channel();
     let failures = end.clone();
@@ -232,31 +320,45 @@ pub fn start_capture(
     let worker = thread::spawn(move || {
         capture(
             device,
-            keep,
+            model,
             (suppress.unwrap_or(false), pause),
             meter,
             failures,
             signals,
             opened,
+            worker_preview,
         )
     });
     if ready.recv().is_err() {
         return Err(worker.join().ok().and_then(Result::err).unwrap_or("device"));
     }
     *guard = Some(Session {
+        anchor,
         id,
         level,
         end,
         worker,
-        model,
+        preview,
+        dictation,
     });
     Ok(id)
 }
 
 #[tauri::command]
+pub fn capture_preview(state: State<'_, Recorder>, id: u32) -> Outcome<String> {
+    let guard = state.0.lock().map_err(|_| "device")?;
+    let session = guard.as_ref().filter(|s| s.id == id).ok_or("expired")?;
+    let preview = session.preview.lock().map_err(|_| "device")?.clone();
+    Ok(preview)
+}
+
+#[tauri::command]
 pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<Option<u8>> {
     let mut guard = state.0.lock().map_err(|_| "device")?;
-    let session = guard.as_ref().filter(|s| s.id == id).ok_or("expired")?;
+    let session = guard.as_mut().filter(|s| s.id == id).ok_or("expired")?;
+    if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
+        session.anchor = None;
+    }
     let finished = session.worker.is_finished();
     // The automatic stop marker must survive concurrent level polls.
     let Ok(level) = session
@@ -284,27 +386,27 @@ pub fn cancel_capture(state: State<'_, Recorder>, id: u32) -> Outcome<()> {
 }
 
 #[tauri::command]
-pub async fn stop_capture(state: State<'_, Recorder>, id: u32) -> Outcome<String> {
-    let session = state.take(id)?;
+pub async fn stop_capture(
+    app: tauri::AppHandle,
+    state: State<'_, Recorder>,
+    id: u32,
+) -> Outcome<String> {
+    let mut session = state.take(id)?;
+    if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
+        session.anchor = None;
+    }
     let _ = session.end.send(Finish::Stop);
     tauri::async_runtime::spawn_blocking(move || {
-        let input = session
+        let text = session
             .worker
             .join()
             .map_err(|_| "device")??
             .ok_or("expired")?;
-        let Some(model) = session.model else {
-            return Ok(String::new());
-        };
-        let mut engine = Vosk::open(&runtime()?, &model).map_err(|err| match err {
-            SpeechError::EngineUnavailable => "runtime",
-            _ => "model",
-        })?;
-        engine
-            .transcribe(input.samples())
-            .map_err(|_| "recognition")
+        use tauri::Manager;
+        app.state::<crate::delivery::Delivery>()
+            .ready(id, session.anchor);
+        Ok(text)
     })
     .await
     .map_err(|_| "recognition")?
 }
-

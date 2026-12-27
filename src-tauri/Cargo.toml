@@ -16,7 +16,7 @@ tauri-plugin-single-instance = "2"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 
-[dev-dependencies]
+sha2 = "0.11"
 tempfile = "3"
 
 [dependencies.scriba-speech]
@@ -25,3 +25,4 @@ path = "speech"
 [workspace]
 members = ["speech"]
 resolver = "2"
+

@@ -29,4 +29,5 @@ impl Preferences {
 // Shared speech boundary for local capture and diagnostics.
 pub use scriba_speech::{SpeechEngine, SpeechError, Vosk};
 pub mod audio;
+pub mod models;
 pub mod gesture;

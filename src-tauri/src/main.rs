@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod microphone;
+mod catalog;
 mod overlay;
 mod hotkeys;
 use scribademon::Preferences;
@@ -52,6 +53,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
+            catalog::model_status, catalog::model_action,
             microphone::microphones, microphone::local_speech_models,
             microphone::start_capture, microphone::capture_level,
             microphone::cancel_capture, microphone::stop_capture,
@@ -60,6 +62,8 @@ fn main() {
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&path)?;
+            app.manage(scribademon::models::Store::open(&path.join("models")).map_err(std::io::Error::other)?);
+            app.manage(scribademon::models::Jobs::default());
             let settings = Preferences::open(&path.join("settings.sqlite"))?;
             let hidden = settings.start_hidden()?;
             app.manage(Mutex::new(settings));
@@ -109,3 +113,4 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("Failed to start ScribaDemon");
 }
+

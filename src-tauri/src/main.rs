@@ -57,7 +57,7 @@ fn main() {
             start_hidden, set_start_hidden, autostart, set_autostart,
             catalog::model_status, catalog::model_action,
             microphone::microphones, microphone::local_speech_models,
-            microphone::start_capture, microphone::capture_level,
+            microphone::start_capture, microphone::capture_level, microphone::capture_preview,
             microphone::cancel_capture, microphone::stop_capture,
             hotkeys::configure_hotkeys, hotkeys::capture_indicator
         ])

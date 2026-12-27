@@ -21,6 +21,7 @@ export function Microphone({t, page, open, format}: {
   const [recorder] = useState(() => recording({
     start: (device, model) => invoke("start_capture", {device, model, ...audio.current}),
     level: id => invoke("capture_level", {id}),
+    preview: id => invoke("capture_preview", {id}),
     cancel: id => invoke("cancel_capture", {id}),
     stop: id => invoke("stop_capture", {id})
   }, setSnapshot));
@@ -45,7 +46,7 @@ export function Microphone({t, page, open, format}: {
     }).catch(() => {});
     return () => { void recorder.cancel(); };
   }, [recorder]);
-  const {phase, level, text, error} = snapshot;
+  const {phase, level, text, preview, error} = snapshot;
   const live = phase === "recording" || phase === "testing";
   const busy = phase !== "off";
   useEffect(() => {
@@ -134,6 +135,7 @@ export function Microphone({t, page, open, format}: {
     </div>
     {!desktop && <small>{t("Запись доступна в приложении Windows.", "Recording requires the Windows application.")}</small>}
     {error && <p role="alert">{errors[error] || deviceHelp}</p>}
+    {preview && phase === "recording" && <div className="transcript">{preview}</div>}
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
       <div className="transcript">{format(text) || t("Речь не обнаружена.", "No speech detected.")}</div></div>}
   </section></>;

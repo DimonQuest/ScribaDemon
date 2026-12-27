@@ -3,6 +3,7 @@ export type Metrics = {
   ram: number | null;
   ms: number | null;
   duration: number | null;
+  latency?: number | null;
 };
 
 export function report(data: Metrics) {
@@ -14,6 +15,6 @@ export function report(data: Metrics) {
     ramMiB: !valid(data.ram) ? null : Math.round(data.ram/1048576),
     vramMiB: null,
     speed: valid(data.duration) && valid(data.ms) && data.duration && data.ms ? Number((data.duration/data.ms).toFixed(2)) : null,
-    latencyMs: valid(data.ms) ? data.ms : null
+    latencyMs: valid(data.latency ?? data.ms) ? data.latency ?? data.ms : null
   };
 }

@@ -1,11 +1,22 @@
 use serde::Serialize;
 use std::sync::Mutex;
 
-static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+#[derive(Clone, Copy)]
+struct Timing {
+    duration: u64,
+    processing: u64,
+    latency: u64,
+}
 
-pub fn measured(samples: usize, elapsed: std::time::Duration) {
+static LAST: Mutex<Option<Timing>> = Mutex::new(None);
+
+pub fn measured(samples: usize, elapsed: std::time::Duration, latency: std::time::Duration) {
     if let Ok(mut last) = LAST.lock() {
-        *last = Some((samples as u64 / 16, elapsed.as_millis() as u64));
+        *last = Some(Timing {
+            duration: samples as u64 / 16,
+            processing: elapsed.as_millis() as u64,
+            latency: latency.as_millis() as u64,
+        });
     }
 }
 
@@ -42,6 +53,7 @@ pub struct Metrics {
     ram: Option<usize>,
     ms: Option<u64>,
     duration: Option<u64>,
+    latency: Option<u64>,
 }
 
 #[tauri::command]
@@ -50,14 +62,23 @@ pub fn diagnostics(state: tauri::State<'_, crate::microphone::Recorder>) -> Metr
     Metrics {
         mic: state.status(),
         ram: working_set(),
-        ms: last.map(|(_, ms)| ms),
-        duration: last.map(|(duration, _)| duration),
+        ms: last.map(|value| value.processing),
+        duration: last.map(|value| value.duration),
+        latency: last.map(|value| value.latency),
     }
 }
 
 #[test]
 fn memory_and_latest_success_are_measurable() {
     assert!(working_set().unwrap() > 0);
-    measured(32_000, std::time::Duration::from_millis(650));
-    assert_eq!(*LAST.lock().unwrap(), Some((2000, 650)));
+    measured(
+        32_000,
+        std::time::Duration::from_millis(650),
+        std::time::Duration::from_millis(80),
+    );
+    let value = LAST.lock().unwrap().unwrap();
+    assert_eq!(
+        (value.duration, value.processing, value.latency),
+        (2000, 650, 80)
+    );
 }

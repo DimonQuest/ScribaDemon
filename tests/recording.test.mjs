@@ -85,3 +85,27 @@ test("automatic end of speech finalizes once even with overlapping polls", async
   assert.equal(calls, 1);
   assert.equal(recorder.state().text, "done");
 });
+
+test("streaming preview cannot update a new recording after cancellation", async () => {
+  let release, requested;
+  const ready = new Promise(resolve => { requested = resolve; });
+  let next = 0;
+  const recorder = recording({
+    start: async () => ++next,
+    level: async () => 10,
+    preview: async () => {
+      requested();
+      return new Promise(resolve => { release = resolve; });
+    },
+    cancel: async () => {}
+  });
+  await recorder.start(null, "english");
+  const poll = recorder.poll();
+  await ready;
+  await recorder.cancel();
+  await recorder.start(null, "russian");
+  release("stale English preview");
+  await poll;
+  assert.equal(recorder.state().phase, "recording");
+  assert.equal(recorder.state().preview, undefined);
+});

@@ -94,10 +94,11 @@ function App() {
           </button>)}
       </nav>
     </aside>
-    <article key={page}>
+    <article>
       <div className="top"><h1>{title(page)}</h1>
         <small><Icon name="privacy"/>{t("Локально", "Local only")}</small>
       </div>
+      <Microphone t={t} page={page} open={() => setPage("dictation")}/>
       {page === "home" ? <>
         <div className="hero">
           <Wave/>
@@ -144,7 +145,7 @@ function App() {
           </label>
         </section>
         {failed && <p role="alert">{t("Не удалось сохранить изменения.","Could not save your changes.")}</p>}
-      </> : (page === "mic" || page === "dictation") ? <Microphone t={t}/> : page === "about" ?
+      </> : (page === "mic" || page === "dictation" || page === "keys") ? null : page === "about" ?
         <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
           <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :
         <section>

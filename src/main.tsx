@@ -1,7 +1,10 @@
+import { Models } from "./Models";
 import { useState, useEffect } from "react";
+import { Floating } from "./Floating";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { changeSetting } from "./settings";
+import { Diagnostics } from "./DiagnosticsPanel";
 import { Microphone } from "./Microphone";
 import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscriptPreferences, type TranscriptPreferences } from "./TranscriptSettings";
 import { formatTranscript } from "./transcript";
@@ -130,7 +133,7 @@ function App() {
             note={t("Скрывать окно при запуске","Hide the window at startup")} />
         </details>
         <footer>{t("После закрытия окна приложение остаётся в трее. Для выхода щёлкните правой кнопкой по значку и выберите «Выход».", "Closing the window keeps the app in the system tray. To quit, right-click the icon and select «Выход».")}</footer>
-      </> : page === "appearance" ? <>
+      </> : page === "models" ? <Models t={t}/> : page === "appearance" ? <>
         <h3>{t("Тема","Theme")}</h3>
         <div className="themes">
           {(["system","light","graphite"] as const).map(theme => <button key={theme} aria-pressed={prefs.theme === theme}
@@ -157,16 +160,15 @@ function App() {
         onChange={mode => updateTranscript({...transcript, mode})}/> :
       page === "dictionary" ? <DictionarySettings t={t} rules={transcript.dictionary}
         onChange={dictionary => updateTranscript({...transcript, dictionary})}/> :
-      (page === "mic" || page === "dictation" || page === "keys") ? null : page === "about" ?
+      (page === "mic" || page === "dictation" || page === "keys") ? null : page === "diagnostics" ? <Diagnostics t={t}/> : page === "about" ?
         <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
           <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :
         <section>
           <h2>{t("Раздел в разработке", "Under development")}</h2>
           {page === "api" && <p>{t("Внешние сервисы отключены.", "External services are off.")}</p>}
-          {page === "models" && <p>{t("Модель не выбрана. Установка пока недоступна.", "No model selected. Installation is unavailable.")}</p>}
         </section>}
     </article>
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(location.search === "?overlay" ? <Floating/> : <App />);

@@ -31,6 +31,16 @@ struct Session {
 pub struct Recorder(Mutex<Option<Session>>);
 
 impl Recorder {
+    pub fn status(&self) -> Option<&'static str> {
+        let session = self.0.lock().ok()?;
+        Some(match session.as_ref() {
+            None => "off",
+            Some(s) if s.worker.is_finished() => "off",
+            Some(s) if s.model.is_none() => "testing",
+            Some(_) => "recording",
+        })
+    }
+
     pub fn cancel_all(&self) {
         if let Ok(mut guard) = self.0.lock() {
             if let Some(session) = guard.take() {
@@ -77,7 +87,9 @@ fn runtime() -> Outcome<PathBuf> {
 }
 
 #[tauri::command]
-pub fn local_speech_models() -> Vec<String> {
+pub fn local_speech_models(store:State<'_,scribademon::models::Store>) -> Vec<String> {
+    let registered=store.installed().unwrap_or_default();
+    if !registered.is_empty(){return registered.into_iter().map(|r|r.path).collect();}
     #[cfg(debug_assertions)]
     {
         let root = cache();
@@ -301,6 +313,7 @@ pub async fn stop_capture(
     if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
         session.anchor = None;
     }
+    let started = std::time::Instant::now();
     let _ = session.end.send(Finish::Stop);
     tauri::async_runtime::spawn_blocking(move || {
         let input = session
@@ -321,8 +334,10 @@ pub async fn stop_capture(
         use tauri::Manager;
         app.state::<crate::delivery::Delivery>()
             .ready(id, session.anchor);
+        crate::diagnostics::measured(input.samples().len(), started.elapsed());
         Ok(text)
     })
     .await
     .map_err(|_| "recognition")?
 }
+

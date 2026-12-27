@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod microphone;
+mod overlay;
 use scribademon::Preferences;
 use std::sync::Mutex;
 use tauri::{
@@ -47,6 +48,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(microphone::Recorder::default())
         .invoke_handler(tauri::generate_handler![
+            overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
             microphone::microphones, microphone::local_speech_models,
             microphone::start_capture, microphone::capture_level,

@@ -8,7 +8,12 @@ import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
 
 type Translate = (ru: string, en: string) => string;
 
-export function Microphone({t, page, open}: {t: Translate; page: string; open: () => void}) {
+export function Microphone({t, page, open, format}: {
+  t: Translate;
+  page: string;
+  open: () => void;
+  format: (text: string) => string;
+}) {
   const held = useRef(false);
   const visible = page === "mic" || page === "dictation";
   const [snapshot, setSnapshot] = useState<Capture>({phase:"off", level:0});
@@ -130,6 +135,6 @@ export function Microphone({t, page, open}: {t: Translate; page: string; open: (
     {!desktop && <small>{t("Запись доступна в приложении Windows.", "Recording requires the Windows application.")}</small>}
     {error && <p role="alert">{errors[error] || deviceHelp}</p>}
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
-      <div className="transcript">{text || t("Речь не обнаружена.", "No speech detected.")}</div></div>}
+      <div className="transcript">{format(text) || t("Речь не обнаружена.", "No speech detected.")}</div></div>}
   </section></>;
 }

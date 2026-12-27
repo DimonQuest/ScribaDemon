@@ -1,7 +1,7 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use scribademon::{audio::Input, SpeechEngine, SpeechError, Vosk};
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicU32, AtomicU8, Ordering},
         mpsc, Arc, Mutex,
@@ -49,7 +49,7 @@ impl Recorder {
 
 #[cfg(debug_assertions)]
 fn cache() -> PathBuf {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     source
         .ancestors()
         .skip(1)
@@ -259,7 +259,7 @@ pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<Option<u8>>
     // The automatic stop marker must survive concurrent level polls.
     let Ok(level) = session
         .level
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
             (v != u8::MAX).then_some(0)
         })
     else {

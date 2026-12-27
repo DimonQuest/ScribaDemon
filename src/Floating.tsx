@@ -48,7 +48,7 @@ export function OverlayControl({t,visible,snapshot,action}:{
     tone.connect(gain).connect(ctx.destination);
     tone.onended=()=>void ctx.close();
     tone.start(); tone.stop(ctx.currentTime+.15);
-  },[snapshot.phase,snapshot.level,snapshot.text,snapshot.error,ru,mode]);
+  },[snapshot.phase,snapshot.level,snapshot.text,snapshot.preview,snapshot.error,ru,mode]);
   if(!visible) return null;
   return <details>
     <summary>{t("Плавающее окно и сигналы","Floating window and cues")}</summary>
@@ -79,7 +79,7 @@ export function Floating(){
     return ()=>c.close();
   },[]);
   const {snapshot,mode,ru}=state;
-  const {phase,text,error,level}=snapshot;
+  const {phase,text,preview,error,level}=snapshot;
   const view=overlayView(mode,dismissed ? {phase:"off",level:0} : snapshot);
   const t:Translate=(r,e)=>ru?r:e;
   useEffect(()=>{
@@ -110,7 +110,7 @@ export function Floating(){
         Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")}</strong>
       <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
     </div>
-    {text || error ? <div className="float-text">{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text}</div> :
+    {text || preview || error ? <div className="float-text">{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text || preview}</div> :
       <div className="float-level">{Array.from({length:24},(_,i)=><i key={i} style={{height:2+Math.min(100,level)*(.12+.26*Math.cos(i*2)**2)}}/>)}{Math.round(level)}%</div>}
   </div>;
 }

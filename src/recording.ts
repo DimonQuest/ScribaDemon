@@ -7,6 +7,7 @@ export type Capture = {
   phase: "off" | "opening" | "testing" | "recording" | "processing";
   level: number;
   text?: string;
+  preview?: string;
   error?: string;
 };
 
@@ -15,6 +16,7 @@ type Backend = {
   deliver?(id:number, text:string, confirm:boolean): Promise<Receipt>;
   start(device: string | null, model: string | null): Promise<number>;
   level(id: number): Promise<number | null>;
+  preview?(id: number): Promise<string>;
   stop(id: number): Promise<string>;
   cancel(id: number): Promise<void>;
 };
@@ -23,6 +25,7 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
   let current: Capture = {phase:"off", level:0};
   let version = 0;
   let id: number | undefined;
+  let latestPreview = 0;
   function show(next: Capture) {
     current = next;
     changed(next);
@@ -65,6 +68,13 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
         if (id !== session) return;
         if (level === null) return this.stop();
         show({...current, level});
+        if (api.preview && current.phase === "recording") {
+          const request = ++latestPreview;
+          const preview = await api.preview(session).catch(() => undefined);
+          if (id === session && request === latestPreview && preview !== undefined) {
+            show({...current, preview});
+          }
+        }
       } catch (e) {
         if (id !== session) return;
         id = undefined;

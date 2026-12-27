@@ -1,0 +1,12 @@
+[
+  {
+    "engine": "Whisper", "model": "faster-whisper-small", "version": "1.2.1",
+    "device": "cpu", "languages": ["ru", "en", "mixed", "auto"],
+    "command": ["work/cache/whisper-env/Scripts/python.exe", "tools/engines/adapter.py", "whisper", "cpu", "work/cache/faster-whisper-small"]
+  },
+  {
+    "engine": "GigaAM", "model": "v3_ctc", "version": "1.0.0",
+    "device": "cpu", "languages": ["ru", "auto"],
+    "command": ["work/cache/gigaam-env/Scripts/python.exe", "tools/engines/adapter.py", "gigaam", "cpu", "work/cache/gigaam"]
+  }
+]

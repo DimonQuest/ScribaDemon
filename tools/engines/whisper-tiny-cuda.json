@@ -1,0 +1,21 @@
+[
+  {
+    "engine": "faster-whisper",
+    "model": "Systran/faster-whisper-tiny",
+    "version": "1.2.1",
+    "device": "cuda",
+    "languages": [
+      "ru",
+      "en",
+      "mixed",
+      "auto"
+    ],
+    "command": [
+      "work/cache/whisper/venv/Scripts/python.exe",
+      "tools/engines/adapter.py",
+      "whisper",
+      "cuda",
+      "work/cache/whisper/tiny"
+    ]
+  }
+]

@@ -136,3 +136,4 @@ impl SpeechEngine for Vosk {
         Ok(text)
     }
 }
+pub mod vulkan;

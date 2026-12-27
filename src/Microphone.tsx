@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { recording, type Capture } from "./recording";
 
@@ -6,8 +6,9 @@ type Translate = (ru: string, en: string) => string;
 
 export function Microphone({t}: {t: Translate}) {
   const [snapshot, setSnapshot] = useState<Capture>({phase:"off", level:0});
+  const audio = useRef({suppress:false, pause:0});
   const [recorder] = useState(() => recording({
-    start: (device, model) => invoke("start_capture", {device, model}),
+    start: (device, model) => invoke("start_capture", {device, model, ...audio.current}),
     level: id => invoke("capture_level", {id}),
     cancel: id => invoke("cancel_capture", {id}),
     stop: id => invoke("stop_capture", {id})
@@ -55,6 +56,15 @@ export function Microphone({t}: {t: Translate}) {
     limit: t("Превышено 30 минут. Запись сброшена.", "30-minute limit exceeded. Recording discarded.")
   };
   return <section className="capture">
+    <label>{t("Подавлять тихий шум в паузах", "Reduce low noise in pauses")}
+      <input type="checkbox" disabled={busy} onChange={e => {audio.current.suppress=e.target.checked;}} />
+    </label>
+    <label>{t("Автоостановка после паузы", "Stop after silence")}
+      <select disabled={busy} onChange={e => {audio.current.pause=Number(e.target.value);}}>
+        <option value="0">{t("Выключена", "Off")}</option>
+        {[2,5,10].map(s => <option key={s} value={s}>{s} {t("с","s")}</option>)}
+      </select>
+    </label>
     <label>{t("Устройство ввода", "Input device")}
       <select value={device} disabled={busy || !desktop} onChange={event => setDevice(event.target.value)}>
         <option value="">{t("По умолчанию в Windows", "Windows default")}</option>

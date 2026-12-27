@@ -71,3 +71,17 @@ test("permissions error returns to idle and allows a second attempt", async () =
   await recorder.start(null, null);
   assert.equal(recorder.state().phase, "testing");
 });
+
+test("automatic end of speech finalizes once even with overlapping polls", async () => {
+  let calls = 0;
+  const recorder = recording({
+    start: async () => 1,
+    level: async () => null,
+    stop: async () => { calls++; return "done"; },
+    cancel: async () => {}
+  });
+  await recorder.start(null, "english");
+  await Promise.all([recorder.poll(), recorder.poll()]);
+  assert.equal(calls, 1);
+  assert.equal(recorder.state().text, "done");
+});

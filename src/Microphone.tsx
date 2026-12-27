@@ -2,9 +2,14 @@ import { useRef, useState, useEffect } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { recording, type Capture } from "./recording";
 
+import { Shortcuts } from "./ShortcutsPanel";
+import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
+
 type Translate = (ru: string, en: string) => string;
 
-export function Microphone({t}: {t: Translate}) {
+export function Microphone({t, page, open}: {t: Translate; page: string; open: () => void}) {
+  const held = useRef(false);
+  const visible = page === "mic" || page === "dictation";
   const [snapshot, setSnapshot] = useState<Capture>({phase:"off", level:0});
   const audio = useRef({suppress:false, pause:0});
   const [recorder] = useState(() => recording({
@@ -38,11 +43,33 @@ export function Microphone({t}: {t: Translate}) {
   const live = phase === "recording" || phase === "testing";
   const busy = phase !== "off";
   useEffect(() => {
+    if (desktop) void invoke("capture_indicator", {live}).catch(() => {});
+  }, [live, desktop]);
+  useEffect(() => {
+    if (phase === "off") held.current = false;
+  }, [phase]);
+  useEffect(() => {
     if (!live) return;
     const handle = window.setInterval(() => { void recorder.poll(); }, 100);
     return () => window.clearInterval(handle);
   }, [live, recorder]);
 
+  useEffect(() => {
+    if (!visible && recorder.state().phase !== "off") void recorder.cancel();
+  }, [page]);
+  function shortcut(command: ShortcutCommand) {
+    const action = hotkeyAction(command, recorder.state().phase, held.current);
+    if (action === "start") {
+      held.current = command === "start";
+      open();
+      void recorder.start(device || null, model.trim());
+    } else if (action === "cancel" || action === "stop") {
+      held.current = false;
+      void recorder[action]();
+    }
+  }
+  const shortcuts = <Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/>;
+  if (!visible) return <>{shortcuts}</>;
   const deviceHelp = t("Подключите микрофон, разрешите доступ для классических приложений в параметрах Windows и обновите список.",
     "Reconnect your microphone, allow desktop microphone access in Windows settings and refresh the list.");
   const errors: Record<string, string> = {
@@ -55,12 +82,12 @@ export function Microphone({t}: {t: Translate}) {
     recognition: t("Не удалось распознать речь. Проверьте модель.", "Speech recognition failed. Check your model."),
     limit: t("Превышено 30 минут. Запись сброшена.", "30-minute limit exceeded. Recording discarded.")
   };
-  return <section className="capture">
+  return <>{shortcuts}<section className="capture">
     <label>{t("Подавлять тихий шум в паузах", "Reduce low noise in pauses")}
-      <input type="checkbox" disabled={busy} onChange={e => {audio.current.suppress=e.target.checked;}} />
+      <input type="checkbox" defaultChecked={audio.current.suppress} disabled={busy} onChange={e => {audio.current.suppress=e.target.checked;}} />
     </label>
     <label>{t("Автоостановка после паузы", "Stop after silence")}
-      <select disabled={busy} onChange={e => {audio.current.pause=Number(e.target.value);}}>
+      <select defaultValue={audio.current.pause} disabled={busy} onChange={e => {audio.current.pause=Number(e.target.value);}}>
         <option value="0">{t("Выключена", "Off")}</option>
         {[2,5,10].map(s => <option key={s} value={s}>{s} {t("с","s")}</option>)}
       </select>
@@ -103,5 +130,5 @@ export function Microphone({t}: {t: Translate}) {
     {error && <p role="alert">{errors[error] || deviceHelp}</p>}
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
       <div className="transcript">{text || t("Речь не обнаружена.", "No speech detected.")}</div></div>}
-  </section>;
+  </section></>;
 }

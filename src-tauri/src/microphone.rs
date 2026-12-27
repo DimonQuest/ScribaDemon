@@ -283,6 +283,7 @@ fn capture(
 #[tauri::command]
 pub fn start_capture(
     state: State<'_, Recorder>,
+    translation: State<'_, crate::translation_commands::Translation>,
     device: Option<String>,
     model: Option<String>,
     suppress: Option<bool>,
@@ -312,6 +313,10 @@ pub fn start_capture(
     } else {
         None
     };
+    let speech = model
+        .as_deref()
+        .and_then(scribademon::translation::model_language);
+    let layout = crate::translation_commands::foreground_language();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let dictation = model.is_some();
     let level = Arc::new(AtomicU8::new(0));
@@ -348,6 +353,7 @@ pub fn start_capture(
         preview,
         dictation,
     });
+    translation.remember(id, speech, layout);
     Ok(id)
 }
 

@@ -8,6 +8,7 @@ import { Diagnostics } from "./DiagnosticsPanel";
 import { Microphone } from "./Microphone";
 import { Drafts } from "./Drafts";
 import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscriptPreferences, type TranscriptPreferences } from "./TranscriptSettings";
+import { TranslationSettings } from "./TranslationSettings";
 import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
 import "./style.css";
@@ -134,7 +135,7 @@ function App() {
             note={t("Скрывать окно при запуске","Hide the window at startup")} />
         </details>
         <footer>{t("После закрытия окна приложение остаётся в трее. Для выхода щёлкните правой кнопкой по значку и выберите «Выход».", "Closing the window keeps the app in the system tray. To quit, right-click the icon and select «Выход».")}</footer>
-      </> : page === "models" ? <Models t={t}/> : page === "appearance" ? <>
+      </> : page === "models" ? <Models t={t}/> : page === "translate" ? <TranslationSettings t={t}/> : page === "appearance" ? <>
         <h3>{t("Тема","Theme")}</h3>
         <div className="themes">
           {(["system","light","graphite"] as const).map(theme => <button key={theme} aria-pressed={prefs.theme === theme}

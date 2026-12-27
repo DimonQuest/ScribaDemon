@@ -8,6 +8,8 @@ import { SaveDraft } from "./Drafts";
 import { OverlayControl } from "./Floating";
 import { Shortcuts } from "./ShortcutsPanel";
 import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
+import { directionLabel, translationNotice } from "./translation";
+import type { TranslationResult } from "./translation";
 
 type Translate = (ru: string, en: string) => string;
 
@@ -37,6 +39,7 @@ export function Microphone({t, page, open, format}: {
     preview: id => invoke("capture_preview", {id}),
     cancel: id => invoke("cancel_capture", {id}),
     format: text => formatter.current(text),
+    translate: (session, text) => invoke<TranslationResult>("translate_text", {session, text}),
     deliver: (id, text, confirm) => invoke("deliver_capture", {id,text,confirm}),
     stop: id => invoke("stop_capture", {id})
   }, next => {
@@ -173,6 +176,12 @@ export function Microphone({t, page, open, format}: {
     {preview && phase === "recording" && <div className="transcript">{preview}</div>}
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
       <div className="transcript">{(snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}</div>
+      {snapshot.translation && <>
+        <small className="translation-direction">{directionLabel(snapshot.translation, t)}</small>
+        {translationNotice(snapshot.translation, t) && <small className="translation-notice">
+          {translationNotice(snapshot.translation, t)}
+        </small>}
+      </>}
       <DeliveryNotice key={snapshot.session} snapshot={snapshot} confirm={recorder.confirm} t={t}/>
       <SaveDraft key={snapshot.session ?? text} t={t} text={snapshot.rendered ?? format(text)}/>
     </div>}

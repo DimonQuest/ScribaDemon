@@ -8,6 +8,7 @@ mod delivery;
 mod catalog;
 mod overlay;
 mod hotkeys;
+mod translation_commands;
 use scribademon::Preferences;
 use std::sync::Mutex;
 use tauri::{
@@ -55,6 +56,7 @@ fn main() {
         .manage(microphone::Recorder::default())
         .manage(delivery::Delivery::default())
         .manage(hotkeys::Hotkeys::new())
+        .manage(translation_commands::Translation::default())
         .invoke_handler(tauri::generate_handler![
             draft_commands::list_drafts, draft_commands::save_draft,
             draft_commands::delete_draft, draft_commands::draft_retention,
@@ -66,7 +68,10 @@ fn main() {
             microphone::microphones, microphone::local_speech_models,
             microphone::start_capture, microphone::capture_level, microphone::capture_preview,
             microphone::cancel_capture, microphone::stop_capture, delivery::deliver_capture,
-            hotkeys::configure_hotkeys, hotkeys::capture_indicator
+            hotkeys::configure_hotkeys, hotkeys::capture_indicator,
+            translation_commands::set_translation_settings,
+            translation_commands::translation_state,
+            translation_commands::translate_text
         ])
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;

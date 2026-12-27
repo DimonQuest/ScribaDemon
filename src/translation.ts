@@ -1,0 +1,72 @@
+export type TranslationInfo = {
+  status: string;
+  translated?: boolean;
+  speech?: string | null;
+  layout?: string | null;
+  target?: string | null;
+};
+
+export type TranslationResult = TranslationInfo & { text: string };
+
+type Translate = (ru: string, en: string) => string;
+
+export function directionLabel(info: TranslationInfo, t: Translate): string {
+  const speech = info.speech?.toUpperCase();
+  const layout = info.layout?.toUpperCase();
+  const route = speech && layout ? `${speech} → ${layout}` : "";
+  if (info.translated && info.status === "translated" && route) return route;
+  if (info.status === "same-language" && route) return route;
+  if (info.status === "disabled") return t("Перевод выключен", "Translation off");
+  if (info.status === "expired") {
+    return route
+      ? `${route} · ${t("сеанс завершён", "session ended")}`
+      : t("Сеанс завершён", "Session ended");
+  }
+  if (info.status === "unknown-language") {
+    return route
+      ? `${route} · ${t("язык не определён", "language not detected")}`
+      : t("Без перевода", "No translation");
+  }
+  if (info.status === "unknown-layout") {
+    return route
+      ? `${route} · ${t("раскладка не определена", "layout not detected")}`
+      : t("Без перевода", "No translation");
+  }
+  if (info.status === "translated") return route || t("Без перевода", "No translation");
+  return route
+    ? `${route} · ${t("перевод недоступен", "translation unavailable")}`
+    : t("Без перевода", "No translation");
+}
+
+export function translationNotice(info: TranslationInfo, t: Translate): string {
+  switch (info.status) {
+    case "translated":
+      return "";
+    case "disabled":
+      return t("Перевод выключен — оставлен исходный текст.", "Translation is off — source text kept.");
+    case "same-language":
+      return t("Язык речи совпадает с раскладкой — оставлен исходный текст.", "Speech language matches the layout — source text kept.");
+    case "unknown-language":
+      return t("Язык модели не определён — оставлен исходный текст.", "The model language is unknown — source text kept.");
+    case "unknown-layout":
+      return t("Раскладка поля не определена — оставлен исходный текст.", "The field layout is unknown — source text kept.");
+    case "expired":
+      return t("Сеанс уже завершён — оставлен исходный текст.", "The session already ended — source text kept.");
+    case "missing":
+      return t("Модель перевода не установлена — оставлен исходный текст.", "Translation models are missing — source text kept.");
+    case "invalid":
+      return t("Файл модели перевода повреждён — оставлен исходный текст.", "A translation model file is invalid — source text kept.");
+    case "unsupported":
+      return t("Направление перевода не поддерживается — оставлен исходный текст.", "This translation direction is unsupported — source text kept.");
+    case "empty":
+      return t("Пустой текст — перевод не нужен.", "Empty text — nothing to translate.");
+    case "too_long":
+      return t("Текст слишком длинный для перевода — оставлен исходный текст.", "The text is too long to translate — source text kept.");
+    case "incomplete":
+      return t("Перевод не завершён — оставлен исходный текст.", "The translation is incomplete — source text kept.");
+    case "bad_request":
+      return t("Ошибка запроса перевода — оставлен исходный текст.", "The translation request failed — source text kept.");
+    default:
+      return t("Переводчик недоступен — оставлен исходный текст.", "The translator is unavailable — source text kept.");
+  }
+}

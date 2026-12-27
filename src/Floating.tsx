@@ -3,6 +3,7 @@ import {invoke,isTauri} from "@tauri-apps/api/core";
 import {Icon} from "./Icon";
 import {overlayView,type Mode} from "./overlay";
 import type {Capture} from "./recording";
+import {directionLabel} from "./translation";
 import "./floating.css";
 
 type Status = {snapshot: Capture; mode: Mode; ru: boolean};
@@ -79,7 +80,7 @@ export function Floating(){
     return ()=>c.close();
   },[]);
   const {snapshot,mode,ru}=state;
-  const {phase,text,preview,error,level}=snapshot;
+  const {phase,text,preview,error,level,translation}=snapshot;
   const view=overlayView(mode,dismissed ? {phase:"off",level:0} : snapshot);
   const t:Translate=(r,e)=>ru?r:e;
   useEffect(()=>{
@@ -110,7 +111,8 @@ export function Floating(){
         Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")}</strong>
       <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
     </div>
-    {text || preview || error ? <div className="float-text">{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text || preview}</div> :
+    {text || preview || error ? <div className="float-text">{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text || preview}
+      {text && translation && <small className="float-direction">{directionLabel(translation,t)}</small>}</div> :
       <div className="float-level">{Array.from({length:24},(_,i)=><i key={i} style={{height:2+Math.min(100,level)*(.12+.26*Math.cos(i*2)**2)}}/>)}{Math.round(level)}%</div>}
   </div>;
 }

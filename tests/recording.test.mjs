@@ -158,3 +158,97 @@ test("streaming preview cannot update a new recording after cancellation", async
   assert.equal(recorder.state().phase, "recording");
   assert.equal(recorder.state().preview, undefined);
 });
+
+test("translated text is delivered and reused for confirmation", async () => {
+  const translations = [];
+  const deliveries = [];
+  const recorder = recording({
+    start: async () => 70,
+    stop: async () => "private source",
+    format: text => text + "!",
+    translate: async (session, text) => {
+      translations.push([session, text]);
+      return { text: "public target", translated: true, status: "translated", speech: "ru", layout: "en", target: "en" };
+    },
+    deliver: async (id, text, confirmed) => {
+      deliveries.push([id, text, confirmed]);
+      return confirmed ? "inserted" : "confirm";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.deepEqual(translations, [[70, "private source!"]]);
+  assert.deepEqual(deliveries, [[70, "public target", false]]);
+  assert.equal(recorder.state().text, "private source");
+  assert.equal(recorder.state().translation.status, "translated");
+  await recorder.confirm(70);
+  assert.deepEqual(deliveries, [[70, "public target", false], [70, "public target", true]]);
+  assert.equal(recorder.state().translation.speech, "ru");
+});
+
+test("a non-translated or failing translator keeps the formatted source text", async () => {
+  const deliveries = [];
+  const recorder = recording({
+    start: async () => 71,
+    stop: async () => "source words",
+    format: text => text + "!",
+    translate: async () => ({ text: "should never be delivered", translated: false, status: "missing" }),
+    deliver: async (id, text) => {
+      deliveries.push(text);
+      return "manual";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.deepEqual(deliveries, ["source words!"]);
+  assert.equal(recorder.state().rendered, "source words!");
+  assert.equal(recorder.state().translation.status, "missing");
+  assert.equal(recorder.state().translation.translated, false);
+});
+
+test("a thrown translation falls back to the formatted source and still delivers it", async () => {
+  const deliveries = [];
+  const recorder = recording({
+    start: async () => 73,
+    stop: async () => "source",
+    translate: async () => { throw "unavailable"; },
+    deliver: async (id, text) => {
+      deliveries.push(text);
+      return "manual";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.deepEqual(deliveries, ["source"]);
+  assert.equal(recorder.state().rendered, "source");
+  assert.equal(recorder.state().translation.status, "unavailable");
+});
+
+test("cancelling during translation prevents a late translated delivery", async () => {
+  let release, started;
+  const begun = new Promise(resolve => { started = resolve; });
+  let deliveries = 0;
+  const recorder = recording({
+    start: async () => 72,
+    stop: async () => "source",
+    translate: () => {
+      started();
+      return new Promise(resolve => { release = resolve; });
+    },
+    deliver: async () => {
+      deliveries++;
+      return "inserted";
+    },
+    cancel: async () => {}
+  });
+  await recorder.start(null, "russian");
+  const pending = recorder.stop();
+  await begun;
+  await recorder.cancel();
+  release({ text: "late translation", translated: true, status: "translated" });
+  await pending;
+  assert.equal(deliveries, 0);
+  assert.equal(recorder.state().phase, "off");
+  assert.equal(recorder.state().text, undefined);
+  assert.equal(recorder.state().rendered, undefined);
+});

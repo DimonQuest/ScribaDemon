@@ -1,3 +1,5 @@
+import type { TranslationInfo, TranslationResult } from "./translation";
+
 export type Receipt = "inserted" | "confirm" | "manual" | "unknown";
 export type Capture = {
   receipt?: Receipt;
@@ -9,10 +11,12 @@ export type Capture = {
   text?: string;
   preview?: string;
   error?: string;
+  translation?: TranslationInfo;
 };
 
 type Backend = {
   format?(text:string): string;
+  translate?(session:number, text:string): Promise<TranslationResult>;
   deliver?(id:number, text:string, confirm:boolean): Promise<Receipt>;
   start(device: string | null, model: string | null): Promise<number>;
   level(id: number): Promise<number | null>;
@@ -101,14 +105,31 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
         if (!api.deliver || !text.trim()) return show({phase:"off", level:0, text});
         let rendered = text;
         let receipt: Receipt = "manual";
+        let translation: TranslationInfo | undefined;
         try {
           rendered = api.format ? api.format(text) : text;
+          if (api.translate && rendered.trim()) {
+            try {
+              const { text: translated, ...info } = await api.translate(session, rendered);
+              if (generation !== version) return;
+              translation = info;
+              if (info.translated && typeof translated === "string" && translated.trim()) {
+                rendered = translated;
+              }
+            } catch {
+              if (generation !== version) return;
+              translation = { status: "unavailable", translated: false };
+            }
+          }
           if (rendered.trim()) {
             show({...current, delivering:true});
             receipt = await api.deliver(session, rendered, false).catch(() => "unknown" as const);
           }
         } catch { receipt = "unknown"; }
-        show({phase:"off", level:0, text, rendered, session, receipt});
+        show({
+          phase:"off", level:0, text, rendered, session, receipt,
+          ...(translation ? {translation} : {})
+        });
       } catch (e) {
         if (generation === version) fail(e);
       }

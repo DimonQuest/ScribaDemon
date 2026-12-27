@@ -1,4 +1,4 @@
-use rusqlite::{Connection, Result};
+use rusqlite::{params, Connection, Result};
 use std::path::Path;
 
 pub struct Preferences(Connection);
@@ -11,7 +11,15 @@ impl Preferences {
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 start_hidden INTEGER NOT NULL DEFAULT 0
             );
-            INSERT OR IGNORE INTO launch(id) VALUES(1);",
+            INSERT OR IGNORE INTO launch(id) VALUES(1);
+            CREATE TABLE IF NOT EXISTS translation (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                enabled INTEGER NOT NULL DEFAULT 1,
+                python TEXT NOT NULL DEFAULT '',
+                worker TEXT NOT NULL DEFAULT '',
+                models TEXT NOT NULL DEFAULT ''
+            );
+            INSERT OR IGNORE INTO translation(id) VALUES(1);",
         )?;
         Ok(Self(db))
     }
@@ -24,6 +32,34 @@ impl Preferences {
         self.0.execute("UPDATE launch SET start_hidden = ? WHERE id = 1", [enabled])?;
         Ok(())
     }
+
+    pub fn translation_settings(&self) -> Result<translation::Settings> {
+        self.0.query_row(
+            "SELECT enabled, python, worker, models FROM translation WHERE id = 1",
+            [],
+            |row| {
+                Ok(translation::Settings {
+                    enabled: row.get::<_, i64>(0)? != 0,
+                    python: row.get(1)?,
+                    worker: row.get(2)?,
+                    models: row.get(3)?,
+                })
+            },
+        )
+    }
+
+    pub fn set_translation_settings(&self, settings: &translation::Settings) -> Result<()> {
+        self.0.execute(
+            "UPDATE translation SET enabled = ?1, python = ?2, worker = ?3, models = ?4 WHERE id = 1",
+            params![
+                settings.enabled,
+                settings.python,
+                settings.worker,
+                settings.models
+            ],
+        )?;
+        Ok(())
+    }
 }
 
 // Shared speech boundary for local capture and diagnostics.
@@ -33,3 +69,4 @@ pub mod drafts;
 pub mod models;
 pub mod gesture;
 pub mod insertion;
+pub mod translation;

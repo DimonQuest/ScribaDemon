@@ -1,0 +1,8 @@
+.model-list, .model-list section, .model-list label {display:grid; gap:10px; min-width:0}
+.model-list section {padding:16px; overflow-wrap:anywhere; border:1px solid var(--line,currentColor); border-radius:14px}
+.model-list section div {display:flex; flex-wrap:wrap; gap:8px}
+.model-list button {padding:8px 14px; justify-self:start; border-radius:9px}
+.model-list input,.model-list progress {width:100%; min-width:0; accent-color:#7855ed}
+.model-list input {padding:10px; border-radius:8px}
+.model-list small {opacity:.82}
+.model-list h3 {margin:8px 0}

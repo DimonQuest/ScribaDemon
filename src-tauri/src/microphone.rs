@@ -76,7 +76,9 @@ fn runtime() -> Outcome<PathBuf> {
 }
 
 #[tauri::command]
-pub fn local_speech_models() -> Vec<String> {
+pub fn local_speech_models(store:State<'_,scribademon::models::Store>) -> Vec<String> {
+    let registered=store.installed().unwrap_or_default();
+    if !registered.is_empty(){return registered.into_iter().map(|r|r.path).collect();}
     #[cfg(debug_assertions)]
     {
         let root = cache();
@@ -277,3 +279,4 @@ pub async fn stop_capture(state: State<'_, Recorder>, id: u32) -> Outcome<String
     .await
     .map_err(|_| "recognition")?
 }
+

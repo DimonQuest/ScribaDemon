@@ -46,8 +46,7 @@ def load(engine, device, model):
             hint = language if language in {"ru", "en"} else None
             # Input is validated mono PCM16 at 16 kHz. Avoid a second decoder
             # and its PyAV-specific container metadata options.
-            with wave.open(str(audio)) as src:
-                pcm = src.readframes(src.getnframes())
+            pcm = audio
             samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
             segments, _ = whisper.transcribe(samples, language=hint)
             return "".join(segment.text for segment in segments).strip()
@@ -96,27 +95,57 @@ def main():
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
     os.environ["HF_HUB_OFFLINE"] = "1"
     transcribe = None
+    pending = None
     for line in sys.stdin:
         try:
+            previous, pending = pending, None
             request = json.loads(line)
             if engine == "vosk" and device != "cpu":
                 raise ValueError("Vosk supports CPU only")
-            if device not in {"cpu", "cuda"}:
+            if device not in {"cpu", "cuda"} and not (engine == "whisper" and device == "auto"):
                 raise ValueError("Unknown device")
-            audio = Path(request["path"])
-            validate(audio)
+            if engine == "whisper":
+                from whisper_device import decode, select
+                if request.get("retry") == "cpu":
+                    if previous is None:
+                        raise ValueError("No previous CUDA request")
+                    audio, language = previous
+                    device, transcribe = "cpu", None
+                else:
+                    audio, language = decode(request, validate), request["language"]
+                    if device != "cpu":
+                        pending = audio, language
+                    device = select(device)
+                    if device == "cpu":
+                        pending = None
+            else:
+                audio = Path(request["path"])
+                validate(audio)
+                language = request["language"]
             with redirect_stdout(sys.stderr):
                 if transcribe is None:
                     transcribe, release = load(engine, device, Path(model))
                 import psutil
-                text = transcribe(audio, request["language"])
+                text = transcribe(audio, language)
+                pending = None
                 peak = psutil.Process().memory_info().peak_wset
                 result = {"text": text, "version": release, "ramMiB": peak / 2**20}
+                if engine == "whisper":
+                    result["device"] = device
+                    if device == "cuda":
+                        from whisper_device import dedicated_memory
+                        try:
+                            result["vramMiB"] = dedicated_memory()
+                        except OSError:
+                            result["vramMiB"] = None
                 if device == "cuda" and engine == "gigaam":
                     import torch
                     result["vramMiB"] = torch.cuda.max_memory_reserved() / 2**20
+            pending = None
         except Exception as exc:
             result = {"error": str(exc) or type(exc).__name__}
+            if pending is not None:
+                result["canRetryCpu"] = True
         print(json.dumps(result), flush=True)
 
 

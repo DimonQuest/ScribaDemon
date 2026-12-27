@@ -86,7 +86,7 @@ export function Floating(){
     if (!isTauri()) return;
     const place=()=>void invoke("place_overlay",{view,pinned:mode==="pin"}).catch(console.error);
     place();
-    if (view!=="hidden" && mode!=="pin") {
+    if (view!=="hidden") {
       const id=setInterval(place,400);
       return ()=>clearInterval(id);
     }

@@ -1,0 +1,138 @@
+use std::{fmt, path::Path};
+
+pub trait SpeechEngine {
+    /// One complete dictation in mono signed PCM16 at 16 kHz.
+    fn transcribe(&mut self, samples: &[i16]) -> Result<String, SpeechError>;
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SpeechError {
+    MissingModel,
+    InvalidModel,
+    EngineUnavailable,
+    RecognitionFailed,
+}
+
+impl fmt::Display for SpeechError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::MissingModel => "Не найдена локальная модель. Укажите папку установленной модели.",
+            Self::InvalidModel => "Не удалось открыть модель. Проверьте файлы модели.",
+            Self::EngineUnavailable => "Не удалось загрузить локальный движок Vosk. Проверьте установку.",
+            Self::RecognitionFailed => "Не удалось распознать речь.",
+        })
+    }
+}
+impl std::error::Error for SpeechError {}
+
+use libloading::os::windows::{Library, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use std::ffi::{c_char, c_void, CStr, CString};
+use SpeechError::*;
+
+type Handle = *mut c_void;
+type Release = unsafe extern "C" fn(Handle);
+type ReadText = unsafe extern "C" fn(Handle) -> *const c_char;
+
+struct Owned(Handle, Release);
+impl Drop for Owned {
+    fn drop(&mut self) {
+        // Only constructed with non-null owned handles. The DLL outlives both handles.
+        unsafe { (self.1)(self.0) }
+    }
+}
+
+pub struct Vosk {
+    model: Owned,
+    new_recognizer: unsafe extern "C" fn(Handle, f32) -> Handle,
+    free_recognizer: Release,
+    accept: unsafe extern "C" fn(Handle, *const i16, i32) -> i32,
+    result: ReadText,
+    finish: ReadText,
+    // Last field so the model's destructor runs before unloading the DLL.
+    _library: Library,
+}
+
+impl Vosk {
+    /// Runtime must point to the application's trusted Vosk 0.3.45 x64 DLLs,
+    /// never to the selected model or a path supplied by a webview.
+    pub fn open(runtime: &Path, model: &Path) -> Result<Self, SpeechError> {
+        if !model.is_dir() {
+            return Err(MissingModel);
+        }
+        if !model.join("am/final.mdl").is_file() || !model.join("conf/model.conf").is_file() {
+            return Err(InvalidModel);
+        }
+        let path = CString::new(model.to_str().ok_or(InvalidModel)?).map_err(|_| InvalidModel)?;
+        let dll = runtime.join("libvosk.dll").canonicalize().map_err(|_| EngineUnavailable)?;
+        // Vosk C ABI. Resolve from a single library, limiting dependency search
+        // to the trusted DLL directory and System32. Never look in the working directory.
+        unsafe {
+            let library = Library::load_with_flags(dll,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
+                .map_err(|_| EngineUnavailable)?;
+            macro_rules! function {
+                ($name:literal) => {
+                    *library.get($name).map_err(|_| EngineUnavailable)?
+                }
+            }
+            let log_level: unsafe extern "C" fn(i32) = function!(b"vosk_set_log_level");
+            let load: unsafe extern "C" fn(*const c_char) -> Handle = function!(b"vosk_model_new");
+            let release: Release = function!(b"vosk_model_free");
+            log_level(-1);
+            let model = load(path.as_ptr());
+            if model.is_null() {
+                return Err(InvalidModel);
+            }
+            let model = Owned(model, release);
+            Ok(Self {
+                model,
+                new_recognizer: function!(b"vosk_recognizer_new"),
+                free_recognizer: function!(b"vosk_recognizer_free"),
+                accept: function!(b"vosk_recognizer_accept_waveform_s"),
+                result: function!(b"vosk_recognizer_result"),
+                finish: function!(b"vosk_recognizer_final_result"),
+                _library: library,
+            })
+        }
+    }
+}
+
+fn append(text: &mut String, rec: &Owned, read: ReadText) -> Result<(), SpeechError> {
+    // The recognizer owns the returned C string until the next API call.
+    let json = unsafe { read(rec.0) };
+    if json.is_null() {
+        return Err(RecognitionFailed);
+    }
+    let bytes = unsafe { CStr::from_ptr(json) }.to_bytes();
+    let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| RecognitionFailed)?;
+    let segment = data["text"].as_str().ok_or(RecognitionFailed)?.trim();
+    if !segment.is_empty() {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(segment);
+    }
+    Ok(())
+}
+
+impl SpeechEngine for Vosk {
+    fn transcribe(&mut self, samples: &[i16]) -> Result<String, SpeechError> {
+        // A fresh decoder keeps utterances isolated while retaining model weights.
+        let handle = unsafe { (self.new_recognizer)(self.model.0, 16000.0) };
+        if handle.is_null() {
+            return Err(RecognitionFailed);
+        }
+        let rec = Owned(handle, self.free_recognizer);
+        let mut text = String::new();
+        for chunk in samples.chunks(4000) {
+            // The input is borrowed synchronously, length in i16 samples.
+            match unsafe { (self.accept)(rec.0, chunk.as_ptr(), chunk.len() as i32) } {
+                0 => (),
+                1 => append(&mut text, &rec, self.result)?,
+                _ => return Err(RecognitionFailed),
+            }
+        }
+        append(&mut text, &rec, self.finish)?;
+        Ok(text)
+    }
+}

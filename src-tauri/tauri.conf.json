@@ -11,7 +11,7 @@
   "app": {
     "windows": [{
       "title": "ScribaDemon",
-      "width": 640, "height": 504,
+      "width": 980, "height": 700,
       "minWidth": 420, "minHeight": 420,
       "visible": false
     }],

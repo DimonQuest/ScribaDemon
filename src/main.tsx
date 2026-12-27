@@ -1,18 +1,19 @@
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { changeSetting } from "./settings";
 import logo from "./logo.svg";
 import "./style.css";
 
-type ToggleProps = { setting: "autostart" | "start_hidden"; title: string; note: string };
+type ToggleProps = { setting: "autostart" | "start_hidden"; title: string; note: string; unavailable: string };
 
-function Toggle({setting, title, note}: ToggleProps) {
+function Toggle({setting, title, note, unavailable}: ToggleProps) {
   const [value, setValue] = useState<boolean>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
+    if (!isTauri()) return;
     invoke<boolean>(setting).then(setValue).catch(e => setError(String(e)));
   }, [setting]);
 
@@ -31,24 +32,129 @@ function Toggle({setting, title, note}: ToggleProps) {
       <input type="checkbox" role="switch" disabled={pending || value === undefined}
         checked={value ?? false} onChange={toggle} />
     </label>
-    {error && <small role="alert">Настройка недоступна. {error}</small>}
+    {error && <small role="alert">{unavailable} {error}</small>}
   </section>;
 }
 
+
+import { Icon } from "./Icon";
+import { locale, readAppearance, type Appearance } from "./appearance";
+
+const pages = {
+  home: ["Главная", "Home"], dictation: ["Диктовка", "Dictation"],
+  translate: ["Перевод", "Translation"], models: ["Модели", "Models"],
+  mic: ["Микрофон", "Microphone"], keys: ["Горячие клавиши", "Shortcuts"],
+  dictionary: ["Словарь", "Dictionary"], drafts: ["Черновики", "Drafts"],
+  history: ["История", "History"], api: ["Внешние API", "External APIs"],
+  appearance: ["Внешний вид", "Appearance"], privacy: ["Приватность", "Privacy"],
+  diagnostics: ["Диагностика", "Diagnostics"], about: ["О программе", "About"]
+};
+type Page = keyof typeof pages;
+const key = "scribademon.appearance";
+function load() {
+  try { return readAppearance(localStorage.getItem(key)); }
+  catch { return readAppearance(null); }
+}
+
+function Wave() {
+  return <svg className="wave" viewBox="0 0 300 120" aria-hidden="true">
+    {Array.from({ length: 60 }, (_, i) => {
+      const height = 2 + 50 * Math.sin(i * Math.PI / 60) ** 2 * (.2 + .8 * Math.cos(i * .22) ** 2) * (.6 + .4 * Math.cos(i * 3) ** 2);
+      return <path key={i} d={`M${i * 5} ${60-height}v${height*2}`} />;
+    })}
+  </svg>;
+}
+
 function App() {
-  return <>
-    <header>
-      <img src={logo} alt="" width="42" height="42" />
-      ScribaDemon
-      <small>Микрофон выключен</small>
-    </header>
-    <h1>Запуск приложения</h1>
-    <Toggle setting="autostart" title="Запускать вместе с Windows"
-      note="При входе в вашу учётную запись" />
-    <Toggle setting="start_hidden" title="Запускать в трее"
-      note="Скрывать окно настроек при запуске" />
-    <footer>Закрытие окна оставляет приложение в трее. Для выхода нажмите правой кнопкой на значок ScribaDemon и выберите «Выход».</footer>
-  </>;
+  const [prefs, setPrefs] = useState(load);
+  const [failed, setFailed] = useState(false);
+  const [page, setPage] = useState<Page>("home");
+  const language = locale(prefs.language, navigator.language);
+  const t = (ru: string, en: string) => language === "ru" ? ru : en;
+  const title = (id: Page) => pages[id][language === "ru" ? 0 : 1];
+  const unavailable = t("Настройка недоступна.", "Setting unavailable.");
+
+  useEffect(() => { document.documentElement.lang = language; }, [language]);
+  function update(patch: Partial<Appearance>) {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    try { localStorage.setItem(key, JSON.stringify(next)); setFailed(false); }
+    catch { setFailed(true); }
+  }
+
+  return <div className="shell" data-theme={prefs.theme} style={{ "--alpha": prefs.opacity / 100 } as React.CSSProperties}>
+    <aside>
+      <header><img src={logo} alt="" width="32" height="32"/><b>ScribaDemon</b></header>
+      <nav aria-label={t("Разделы", "Sections")}>
+        {(Object.keys(pages) as Page[]).map(id =>
+          <button key={id} title={title(id)} aria-label={title(id)}
+            aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>
+            <Icon name={id}/><span>{title(id)}</span>
+          </button>)}
+      </nav>
+    </aside>
+    <article key={page}>
+      <div className="top"><h1>{title(page)}</h1>
+        <small><Icon name="privacy"/>{t("Локально", "Local only")}</small>
+      </div>
+      {page === "home" ? <>
+        <div className="hero">
+          <Wave/>
+          <h2>{t("Диктовка пока недоступна", "Dictation unavailable")}</h2>
+          <p>{t("Распознавание речи ещё не подключено.", "Speech recognition is not connected yet.")}</p>
+          <button disabled><Icon name="mic"/>{t("Начать диктовку", "Start dictation")}</button>
+        </div>
+        <h3>{t("Состояние", "Status")}</h3>
+        <div className="grid">
+          <button onClick={() => setPage("mic")}><Icon name="mic"/><span>{title("mic")}<small>{t("Выключен","Off")}</small></span><Icon name="arrow"/></button>
+          <button onClick={() => setPage("models")}><Icon name="models"/><span>{t("Модель","Model")}<small>{t("Не выбрана","None selected")}</small></span><Icon name="arrow"/></button>
+          <section><Icon name="chip"/><span>{t("Ускорение","Acceleration")}<small>{t("Не используется","Inactive")}</small></span></section>
+          <section><Icon name="translate"/><span>{t("Языки","Languages")}<small>{t("Русский и английский","Russian and English")}</small></span></section>
+        </div>
+        <details open>
+          <summary><Icon name="power"/>{t("Запуск приложения","Startup")}</summary>
+          {!isTauri() && <p>{t("Для изменения настроек запустите приложение Windows.", "Launch the Windows app to change these settings.")}</p>}
+          <Toggle setting="autostart" unavailable={unavailable} title={t("Запускать вместе с Windows","Start with Windows")}
+            note={t("При входе в вашу учётную запись","When you sign in")} />
+          <Toggle setting="start_hidden" unavailable={unavailable} title={t("Запускать в трее","Start in tray")}
+            note={t("Скрывать окно при запуске","Hide the window at startup")} />
+        </details>
+        <footer>{t("После закрытия окна приложение остаётся в трее. Для выхода щёлкните правой кнопкой по значку и выберите «Выход».", "Closing the window keeps the app in the system tray. To quit, right-click the icon and select «Выход».")}</footer>
+      </> : page === "appearance" ? <>
+        <h3>{t("Тема","Theme")}</h3>
+        <div className="themes">
+          {(["system","light","graphite"] as const).map(theme => <button key={theme} aria-pressed={prefs.theme === theme}
+            onClick={() => update({theme})}><i className={theme}/>{{
+              system:t("Системная","System"), light:t("Светлая","Light"), graphite:t("Графитовая","Graphite")
+            }[theme]}</button>)}
+        </div>
+        <section>
+          <label>{t("Язык интерфейса","Interface language")}
+            <select value={prefs.language} onChange={e => update({language: e.target.value as Appearance["language"]})}>
+              <option value="system">{t("Как в Windows", "Follow Windows")}</option>
+              <option value="ru">Русский</option><option value="en">English</option>
+            </select>
+          </label>
+        </section>
+        <section>
+          <label>{t("Непрозрачность панелей", "Panel opacity")}
+            <input type="range" min="40" max="100" step="5" value={prefs.opacity} onChange={e => update({opacity:e.target.valueAsNumber})}/>
+            <output>{prefs.opacity}%</output>
+          </label>
+        </section>
+        {failed && <p role="alert">{t("Не удалось сохранить изменения.","Could not save your changes.")}</p>}
+      </> : page === "about" ?
+        <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
+          <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :
+        <section>
+          <h2>{t("Раздел в разработке", "Under development")}</h2>
+          {page === "mic" && <><p>{t("Микрофон выключен. Проверка записи пока недоступна.", "Microphone off. Recording tests are unavailable.")}</p>
+            <button disabled><Icon name="mic"/>{t("Проверить микрофон", "Test microphone")}</button></>}
+          {page === "api" && <p>{t("Внешние сервисы отключены.", "External services are off.")}</p>}
+          {page === "models" && <p>{t("Модель не выбрана. Установка пока недоступна.", "No model selected. Installation is unavailable.")}</p>}
+        </section>}
+    </article>
+  </div>;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

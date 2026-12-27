@@ -1,0 +1,12 @@
+[
+  {
+    "engine": "Vosk", "model": "vosk-model-small-ru-0.22", "version": "0.3.45",
+    "device": "cpu", "languages": ["ru", "auto"],
+    "command": ["work/cache/venv/Scripts/python.exe", "tools/engines/adapter.py", "vosk", "cpu", "work/cache/vosk-model-small-ru-0.22"]
+  },
+  {
+    "engine": "Vosk", "model": "vosk-model-small-en-us-0.15", "version": "0.3.45",
+    "device": "cpu", "languages": ["en", "auto"],
+    "command": ["work/cache/venv/Scripts/python.exe", "tools/engines/adapter.py", "vosk", "cpu", "work/cache/vosk-model-small-en-us-0.15"]
+  }
+]

@@ -136,7 +136,7 @@ fn capture(
     )));
     let output = buffer.clone();
     let failure = end.clone();
-    let mut write = move |data: &[f32]| {
+    let write = move |data: &[f32]| {
         if let Ok(mut input) = output.lock() {
             if input.samples().len() >= 16_000 * 60 * 30 {
                 let _ = end.send(Finish::Failed("limit"));

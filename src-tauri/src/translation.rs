@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     io::{BufRead, BufReader, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::mpsc,
     thread,
@@ -133,7 +133,7 @@ impl Default for Settings {
 }
 
 /// Everything needed to start the worker process.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TranslatorConfig {
     pub program: std::path::PathBuf,
     pub args: Vec<OsString>,
@@ -141,33 +141,171 @@ pub struct TranslatorConfig {
     pub timeout: Duration,
 }
 
-/// Text to deliver for a translation plan. Only the `translated` status with
-/// non-empty text may replace the source transcript.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Outcome {
-    pub text: String,
-    pub status: &'static str,
-    pub translated: bool,
+/// Paths resolved from the configured values and the automatic locations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub python: PathBuf,
+    pub worker: PathBuf,
+    pub models: PathBuf,
+    pub env: Vec<(OsString, OsString)>,
+    pub reason: Option<&'static str>,
 }
 
-pub fn apply(plan: Plan, text: &str, translator: Option<&mut Translator>) -> Outcome {
-    match plan {
-        Plan::Translate { source, target } => match translator {
-            Some(translator) => {
-                let answer = translator.translate(source, target, text);
-                Outcome {
-                    text: answer.text,
-                    status: answer.status,
-                    translated: answer.translated,
+impl Resolved {
+    pub fn available(&self) -> bool {
+        self.reason.is_none()
+    }
+
+    pub fn config(&self, timeout: Duration) -> TranslatorConfig {
+        TranslatorConfig {
+            program: self.python.clone(),
+            args: vec![
+                self.worker.clone().into_os_string(),
+                self.models.clone().into_os_string(),
+            ],
+            env: self.env.clone(),
+            timeout,
+        }
+    }
+}
+
+fn models_present(root: &Path) -> bool {
+    ["ru-en", "en-ru"]
+        .iter()
+        .all(|pair| root.join(pair).join("pytorch_model.bin").is_file())
+}
+
+fn find_on_path(search_path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let directories = std::env::split_paths(search_path?);
+    directories
+        .filter(|directory| !directory.to_string_lossy().contains("WindowsApps"))
+        .map(|directory| directory.join("python.exe"))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Resolve the worker, models and interpreter from explicit settings and
+/// the locations of a development checkout or an installed build.
+pub fn resolve(
+    settings: &Settings,
+    repo: Option<&Path>,
+    exe: Option<&Path>,
+    search_path: Option<&std::ffi::OsStr>,
+) -> Resolved {
+    let worker = if !settings.worker.trim().is_empty() {
+        Some(PathBuf::from(settings.worker.trim()))
+    } else {
+        let mut candidates = Vec::new();
+        if let Some(repo) = repo {
+            candidates.push(repo.join("tools").join("translation").join("worker.py"));
+        }
+        if let Some(exe) = exe {
+            candidates.push(exe.join("tools").join("translation").join("worker.py"));
+            candidates.push(exe.join("worker.py"));
+        }
+        candidates.into_iter().find(|path| path.is_file())
+    };
+
+    let models = if !settings.models.trim().is_empty() {
+        Some(PathBuf::from(settings.models.trim()))
+    } else {
+        let mut candidates = Vec::new();
+        if let Some(repo) = repo {
+            candidates.push(repo.join("work").join("mt"));
+            candidates.push(repo.join("work").join("cache").join("translation"));
+        }
+        if let Some(exe) = exe {
+            candidates.push(exe.join("models").join("translation"));
+        }
+        candidates.into_iter().find(|path| models_present(path))
+    };
+
+    let mut env = Vec::new();
+    let python = if !settings.python.trim().is_empty() {
+        Some(PathBuf::from(settings.python.trim()))
+    } else {
+        let mut found = None;
+        if let Some(repo) = repo {
+            for candidate in [
+                repo.join("work").join("mt-env").join("Scripts").join("python.exe"),
+                repo.join("work")
+                    .join("cache")
+                    .join("translation")
+                    .join("env")
+                    .join("Scripts")
+                    .join("python.exe"),
+            ] {
+                if candidate.is_file() {
+                    found = Some(candidate);
+                    break;
                 }
             }
-            None => Outcome {
+            if found.is_none() {
+                let giga = repo
+                    .join("work")
+                    .join("cache")
+                    .join("giga")
+                    .join("env")
+                    .join("Scripts")
+                    .join("python.exe");
+                let packages = repo
+                    .join("work")
+                    .join("cache")
+                    .join("translation")
+                    .join("packages");
+                if giga.is_file() && packages.join("transformers").is_dir() {
+                    found = Some(giga);
+                    env.push(("PYTHONPATH".into(), packages.into_os_string()));
+                }
+            }
+        }
+        if found.is_none() {
+            if let Some(exe) = exe {
+                for candidate in [
+                    exe.join("python").join("python.exe"),
+                    exe.join("python.exe"),
+                ] {
+                    if candidate.is_file() {
+                        found = Some(candidate);
+                        break;
+                    }
+                }
+            }
+        }
+        found.or_else(|| find_on_path(search_path))
+    };
+
+    let reason = if python.as_ref().is_none_or(|path| !path.is_file()) {
+        Some("python")
+    } else if worker.as_ref().is_none_or(|path| !path.is_file()) {
+        Some("worker")
+    } else if models.as_ref().is_none_or(|path| !models_present(path)) {
+        Some("models")
+    } else {
+        None
+    };
+
+    Resolved {
+        python: python.unwrap_or_default(),
+        worker: worker.unwrap_or_default(),
+        models: models.unwrap_or_default(),
+        env,
+        reason,
+    }
+}
+
+/// Text to deliver for a translation plan. Only the `translated` status with
+/// non-empty text may replace the source transcript.
+pub fn apply(plan: Plan, text: &str, translator: Option<&mut Translator>) -> Answer {
+    match plan {
+        Plan::Translate { source, target } => match translator {
+            Some(translator) => translator.translate(source, target, text),
+            None => Answer {
                 text: text.to_owned(),
                 status: "unavailable",
                 translated: false,
             },
         },
-        _ => Outcome {
+        _ => Answer {
             text: text.to_owned(),
             status: plan.status(),
             translated: false,
@@ -245,8 +383,11 @@ impl Translator {
             command.creation_flags(0x08000000);
         }
         let mut child = command.spawn().map_err(|_| "unavailable")?;
-        let stdin = child.stdin.take().ok_or("unavailable")?;
-        let stdout = child.stdout.take().ok_or("unavailable")?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("unavailable");
+        };
         self.running = Some(Running {
             child,
             stdin,

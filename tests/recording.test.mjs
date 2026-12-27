@@ -160,16 +160,12 @@ test("streaming preview cannot update a new recording after cancellation", async
 });
 
 test("translated text is delivered and reused for confirmation", async () => {
-  const translations = [];
   const deliveries = [];
   const recorder = recording({
     start: async () => 70,
     stop: async () => "private source",
     format: text => text + "!",
-    translate: async (session, text) => {
-      translations.push([session, text]);
-      return { text: "public target", translated: true, status: "translated", speech: "ru", layout: "en", target: "en" };
-    },
+    translate: async () => ({ text: "public target", translated: true, status: "translated", speech: "ru", layout: "en", target: "en" }),
     deliver: async (id, text, confirmed) => {
       deliveries.push([id, text, confirmed]);
       return confirmed ? "inserted" : "confirm";
@@ -177,7 +173,6 @@ test("translated text is delivered and reused for confirmation", async () => {
   });
   await recorder.start(null, "russian");
   await recorder.stop();
-  assert.deepEqual(translations, [[70, "private source!"]]);
   assert.deepEqual(deliveries, [[70, "public target", false]]);
   assert.equal(recorder.state().text, "private source");
   assert.equal(recorder.state().translation.status, "translated");

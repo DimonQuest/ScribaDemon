@@ -8,7 +8,6 @@ use scribademon::{
 };
 use serde::Serialize;
 use std::{
-    ffi::OsString,
     path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
@@ -16,7 +15,7 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 
 /// Bound for one worker request; the first request also loads the model.
-const WORKER_TIMEOUT: Duration = Duration::from_secs(180);
+const WORKER_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy)]
 struct Context {
@@ -26,7 +25,7 @@ struct Context {
 }
 
 struct Cached {
-    key: String,
+    config: TranslatorConfig,
     translator: Translator,
 }
 
@@ -70,167 +69,65 @@ pub(crate) fn foreground_language() -> Option<Language> {
     Language::from_primary((layout as usize & 0xffff) as u16)
 }
 
-struct Resolved {
-    python: PathBuf,
-    worker: PathBuf,
-    models: PathBuf,
-    env: Vec<(OsString, OsString)>,
-    reason: Option<&'static str>,
-}
-
-impl Resolved {
-    fn available(&self) -> bool {
-        self.reason.is_none()
-    }
-
-    fn key(&self) -> String {
-        format!(
-            "{}|{}|{}|{:?}",
-            self.python.display(),
-            self.worker.display(),
-            self.models.display(),
-            self.env
-        )
-    }
-
-    fn config(&self) -> TranslatorConfig {
-        TranslatorConfig {
-            program: self.python.clone(),
-            args: vec![
-                self.worker.clone().into_os_string(),
-                self.models.clone().into_os_string(),
-            ],
-            env: self.env.clone(),
-            timeout: WORKER_TIMEOUT,
-        }
-    }
-}
-
-fn models_present(root: &Path) -> bool {
-    ["ru-en", "en-ru"]
-        .iter()
-        .all(|pair| root.join(pair).join("pytorch_model.bin").is_file())
-}
-
 fn repo_root() -> Option<PathBuf> {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(Path::to_path_buf)
+    #[cfg(debug_assertions)]
+    {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .map(Path::to_path_buf)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
 }
 
 fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
 }
 
-fn resolve(settings: &Settings) -> Resolved {
-    let repo = repo_root();
-    let exe = exe_dir();
+fn resolve(settings: &Settings) -> translation::Resolved {
+    translation::resolve(
+        settings,
+        repo_root().as_deref(),
+        exe_dir().as_deref(),
+        std::env::var_os("PATH").as_deref(),
+    )
+}
 
-    let worker = if !settings.worker.trim().is_empty() {
-        Some(PathBuf::from(settings.worker.trim()))
-    } else {
-        let mut candidates = Vec::new();
-        if let Some(repo) = repo.as_ref() {
-            candidates.push(repo.join("tools").join("translation").join("worker.py"));
-        }
-        if let Some(exe) = exe.as_ref() {
-            candidates.push(exe.join("tools").join("translation").join("worker.py"));
-            candidates.push(exe.join("worker.py"));
-        }
-        candidates.into_iter().find(|path| path.is_file())
-    };
+#[derive(Serialize)]
+struct ResolvedPaths {
+    python: String,
+    worker: String,
+    models: String,
+}
 
-    let models = if !settings.models.trim().is_empty() {
-        Some(PathBuf::from(settings.models.trim()))
-    } else {
-        let mut candidates = Vec::new();
-        if let Some(repo) = repo.as_ref() {
-            candidates.push(repo.join("work").join("mt"));
-            candidates.push(repo.join("work").join("cache").join("translation"));
-        }
-        if let Some(exe) = exe.as_ref() {
-            candidates.push(exe.join("models").join("translation"));
-        }
-        candidates
-            .into_iter()
-            .find(|path| models_present(path))
-    };
+#[derive(Serialize)]
+struct LanguageRoute {
+    speech: Option<&'static str>,
+    layout: Option<&'static str>,
+    target: Option<&'static str>,
+}
 
-    let mut env = Vec::new();
-    let python = if !settings.python.trim().is_empty() {
-        Some(PathBuf::from(settings.python.trim()))
-    } else {
-        let mut found = None;
-        if let Some(repo) = repo.as_ref() {
-            for candidate in [
-                repo.join("work").join("mt-env").join("Scripts").join("python.exe"),
-                repo.join("work")
-                    .join("cache")
-                    .join("translation")
-                    .join("env")
-                    .join("Scripts")
-                    .join("python.exe"),
-            ] {
-                if candidate.is_file() {
-                    found = Some(candidate);
-                    break;
-                }
-            }
-            if found.is_none() {
-                let giga = repo
-                    .join("work")
-                    .join("cache")
-                    .join("giga")
-                    .join("env")
-                    .join("Scripts")
-                    .join("python.exe");
-                let packages = repo
-                    .join("work")
-                    .join("cache")
-                    .join("translation")
-                    .join("packages");
-                if giga.is_file() && packages.join("transformers").is_dir() {
-                    found = Some(giga);
-                    env.push((
-                        OsString::from("PYTHONPATH"),
-                        packages.into_os_string(),
-                    ));
-                }
-            }
+impl LanguageRoute {
+    fn new(speech: Option<Language>, layout: Option<Language>, target: Option<Language>) -> Self {
+        Self {
+            speech: speech.map(Language::code),
+            layout: layout.map(Language::code),
+            target: target.map(Language::code),
         }
-        found
-    };
-
-    let reason = if python.as_ref().is_none_or(|path| !path.is_file()) {
-        Some("python")
-    } else if worker.as_ref().is_none_or(|path| !path.is_file()) {
-        Some("worker")
-    } else if models.as_ref().is_none_or(|path| !models_present(path)) {
-        Some("models")
-    } else {
-        None
-    };
-
-    Resolved {
-        python: python.unwrap_or_default(),
-        worker: worker.unwrap_or_default(),
-        models: models.unwrap_or_default(),
-        env,
-        reason,
     }
 }
 
 #[derive(Serialize)]
 pub struct SettingsView {
     settings: Settings,
-    python: String,
-    worker: String,
-    models: String,
+    resolved: ResolvedPaths,
     available: bool,
     reason: Option<&'static str>,
-    speech: Option<&'static str>,
-    layout: Option<&'static str>,
-    target: Option<&'static str>,
+    status: &'static str,
+    #[serde(flatten)]
+    route: LanguageRoute,
 }
 
 #[derive(Serialize)]
@@ -238,15 +135,20 @@ pub struct TranslationResult {
     text: String,
     status: &'static str,
     translated: bool,
-    speech: Option<&'static str>,
-    layout: Option<&'static str>,
-    target: Option<&'static str>,
+    #[serde(flatten)]
+    route: LanguageRoute,
+}
+
+fn target_of(plan: Plan) -> Option<Language> {
+    match plan {
+        Plan::Translate { target, .. } => Some(target),
+        _ => None,
+    }
 }
 
 #[tauri::command]
 pub fn set_translation_settings(
     prefs: State<'_, Mutex<Preferences>>,
-    translation: State<'_, Translation>,
     settings: Settings,
 ) -> Result<(), &'static str> {
     let cleaned = Settings {
@@ -259,11 +161,7 @@ pub fn set_translation_settings(
         .lock()
         .map_err(|_| "busy")?
         .set_translation_settings(&cleaned)
-        .map_err(|_| "disk")?;
-    if let Ok(mut worker) = translation.worker.lock() {
-        *worker = None;
-    }
-    Ok(())
+        .map_err(|_| "disk")
 }
 
 #[tauri::command]
@@ -277,23 +175,27 @@ pub fn translation_state(
         .translation_settings()
         .map_err(|_| "disk")?;
     let resolved = resolve(&settings);
-    let speech = model.as_deref().map(Path::new).and_then(translation::model_language);
+    let speech = model
+        .as_deref()
+        .map(Path::new)
+        .and_then(translation::model_language);
     let layout = foreground_language();
     let plan = translation::plan(settings.enabled, speech, layout);
-    let target = match plan {
-        Plan::Translate { target, .. } => Some(target),
-        _ => None,
+    let status = match plan {
+        Plan::Translate { .. } if !resolved.available() => "unavailable",
+        other => other.status(),
     };
     Ok(SettingsView {
         settings,
-        python: resolved.python.display().to_string(),
-        worker: resolved.worker.display().to_string(),
-        models: resolved.models.display().to_string(),
+        resolved: ResolvedPaths {
+            python: resolved.python.display().to_string(),
+            worker: resolved.worker.display().to_string(),
+            models: resolved.models.display().to_string(),
+        },
         available: resolved.available(),
         reason: resolved.reason,
-        speech: speech.map(Language::code),
-        layout: layout.map(Language::code),
-        target: target.map(Language::code),
+        status,
+        route: LanguageRoute::new(speech, layout, target_of(plan)),
     })
 }
 
@@ -313,9 +215,7 @@ fn translate_blocking(
             text: text.to_owned(),
             status: "expired",
             translated: false,
-            speech: None,
-            layout: None,
-            target: None,
+            route: LanguageRoute::new(None, None, None),
         });
     };
     let settings = {
@@ -324,20 +224,19 @@ fn translate_blocking(
         guard.translation_settings().map_err(|_| "disk")?
     };
     let plan = translation::plan(settings.enabled, context.speech, context.layout);
-    let target = match plan {
-        Plan::Translate { target, .. } => Some(target),
-        _ => None,
-    };
     let mut worker = state.worker.lock().map_err(|_| "busy")?;
     let outcome = match plan {
         Plan::Translate { .. } => {
             let resolved = resolve(&settings);
             if resolved.available() {
-                let key = resolved.key();
-                if worker.as_ref().is_none_or(|cached| cached.key != key) {
+                let config = resolved.config(WORKER_TIMEOUT);
+                if worker
+                    .as_ref()
+                    .is_none_or(|cached| cached.config != config)
+                {
                     *worker = Some(Cached {
-                        key,
-                        translator: Translator::new(resolved.config()),
+                        translator: Translator::new(config.clone()),
+                        config,
                     });
                 }
                 let translator = worker.as_mut().map(|cached| &mut cached.translator);
@@ -353,9 +252,7 @@ fn translate_blocking(
         text: outcome.text,
         status: outcome.status,
         translated: outcome.translated,
-        speech: context.speech.map(Language::code),
-        layout: context.layout.map(Language::code),
-        target: target.map(Language::code),
+        route: LanguageRoute::new(context.speech, context.layout, target_of(plan)),
     })
 }
 

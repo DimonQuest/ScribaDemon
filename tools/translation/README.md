@@ -1,6 +1,6 @@
 # Локальный перевод RU ↔ EN
 
-Отдельный процесс для проверки перевода. Выбор направления задаёт вызывающая программа. Обработчик принимает по одной строке JSON в UTF-8 на запрос, возвращает текст, статус и время обработки в миллисекундах. Загружает только одно направление за раз. При отсутствии весов, неверной контрольной сумме или ошибке обработки сохраняет исходный текст. Только статус translated обозначает готовый перевод. Не применяйте такой текст автоматически без проверки пользователем.
+Отдельный процесс для локального перевода. Выбор направления задаёт вызывающая программа. Обработчик принимает по одной строке JSON в UTF-8 на запрос, возвращает текст, статус и время обработки в миллисекундах. Загружает только одно направление за раз. При отсутствии весов, неверной контрольной сумме или ошибке обработки сохраняет исходный текст. Только статус translated обозначает готовый перевод; при остальных статусах нужно оставить исходный текст.
 
 ## Источники и лицензии
 
@@ -43,3 +43,7 @@ Windows x64, Intel Xeon E5-2680 v4, CPU, до 4 потоков PyTorch 2.8.0. О
 ## Подключение к приложению
 
 Раздел «Перевод» в ScribaDemon запускает этот же обработчик как локальный дочерний процесс. Язык речи определяется выбранной моделью Vosk, язык ввода — раскладкой поля при запуске диктовки. При совпадении языков, выключенном переводе, неизвестной раскладке или недоступном обработчике остаётся исходный текст; только статус `translated` заменяет расшифровку. Пути к Python, `worker.py` и папке моделей можно задать в настройках. Подробности и ограничения — в [документации по переводу](../../docs/translation.md).
+
+## Application integration
+
+The Translation section of ScribaDemon launches this same worker as a local child process. The selected Vosk model determines the speech language, and the keyboard layout of the target field sampled at dictation start determines the output language. The source text is kept when the languages match, translation is off, the layout is unknown, or the worker is unavailable; only a `translated` status replaces the transcript. Python, `worker.py`, and the models folder can be set in the app. See the [translation guide](../../docs/translation.md) for details and limitations.

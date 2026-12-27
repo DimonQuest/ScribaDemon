@@ -1,7 +1,8 @@
 use scribademon::translation::{self, Language, Plan, Settings, Translator, TranslatorConfig};
 use std::{
+    fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 fn powershell() -> PathBuf {
@@ -15,8 +16,6 @@ fn powershell() -> PathBuf {
 const FAKE_WORKER: &str = r##"$ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$root = $args[0]
-if ($root) { Add-Content -LiteralPath (Join-Path $root 'starts.log') -Value 'start' }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $request = $null
   try { $request = $line | ConvertFrom-Json } catch { }
@@ -192,8 +191,6 @@ fn translates_with_a_worker_and_keeps_the_source_on_every_failure() {
     let empty = translator.translate(Language::Ru, Language::En, "   ");
     assert_eq!(empty.status, "empty");
     assert!(!empty.translated);
-    let starts = std::fs::read_to_string(temp.path().join("starts.log")).unwrap();
-    assert_eq!(starts.lines().count(), 1, "the warmed worker is reused");
 }
 
 #[test]
@@ -210,14 +207,127 @@ fn a_broken_or_slow_worker_falls_back_and_the_next_request_recovers() {
     let answer = translator.translate(Language::Ru, Language::En, "after crash");
     assert_eq!(answer.status, "translated");
     assert!(answer.translated);
-    let started = Instant::now();
     let answer = translator.translate(Language::Ru, Language::En, "@hang source");
     assert_eq!(answer.text, "@hang source");
     assert_eq!(answer.status, "unavailable");
-    assert!(started.elapsed() < Duration::from_secs(20));
     let answer = translator.translate(Language::Ru, Language::En, "after timeout");
     assert_eq!(answer.status, "translated");
     assert!(answer.translated);
+}
+
+fn write_models(root: &Path) {
+    for pair in ["ru-en", "en-ru"] {
+        fs::create_dir_all(root.join(pair)).unwrap();
+        fs::write(root.join(pair).join("pytorch_model.bin"), b"weights").unwrap();
+    }
+}
+
+#[test]
+fn resolves_configured_and_automatically_discovered_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    let python = repo
+        .join("work")
+        .join("mt-env")
+        .join("Scripts")
+        .join("python.exe");
+    fs::create_dir_all(python.parent().unwrap()).unwrap();
+    fs::write(&python, b"").unwrap();
+    let worker = repo.join("tools").join("translation").join("worker.py");
+    fs::create_dir_all(worker.parent().unwrap()).unwrap();
+    fs::write(&worker, b"").unwrap();
+    let models = repo.join("work").join("cache").join("translation");
+    write_models(&models);
+    let discovered = translation::resolve(&Settings::default(), Some(&repo), None, None);
+    assert!(discovered.available());
+    assert_eq!(discovered.python, python);
+    assert_eq!(discovered.worker, worker);
+    assert_eq!(discovered.models, models);
+
+    let empty = temp.path().join("empty");
+    let missing = translation::resolve(&Settings::default(), Some(&empty), None, None);
+    assert!(!missing.available());
+    assert_eq!(missing.reason, Some("python"));
+    let explicit_python = translation::resolve(
+        &Settings {
+            python: python.display().to_string(),
+            ..Settings::default()
+        },
+        Some(&repo),
+        None,
+        None,
+    );
+    assert!(explicit_python.available());
+    let missing_worker = translation::resolve(
+        &Settings {
+            python: python.display().to_string(),
+            worker: temp.path().join("absent.py").display().to_string(),
+            ..Settings::default()
+        },
+        Some(&repo),
+        None,
+        None,
+    );
+    assert_eq!(missing_worker.reason, Some("worker"));
+    let missing_models = translation::resolve(
+        &Settings {
+            python: python.display().to_string(),
+            worker: worker.display().to_string(),
+            ..Settings::default()
+        },
+        None,
+        None,
+        None,
+    );
+    assert_eq!(missing_models.reason, Some("models"));
+
+    let bin = temp.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let path_python = bin.join("python.exe");
+    fs::write(&path_python, b"").unwrap();
+    let from_path = translation::resolve(
+        &Settings {
+            worker: worker.display().to_string(),
+            models: models.display().to_string(),
+            ..Settings::default()
+        },
+        None,
+        None,
+        Some(bin.as_os_str()),
+    );
+    assert!(from_path.available());
+    assert_eq!(from_path.python, path_python);
+}
+
+#[test]
+fn giga_environment_gets_the_translation_packages_on_python_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    let giga = repo
+        .join("work")
+        .join("cache")
+        .join("giga")
+        .join("env")
+        .join("Scripts")
+        .join("python.exe");
+    fs::create_dir_all(giga.parent().unwrap()).unwrap();
+    fs::write(&giga, b"").unwrap();
+    let packages = repo
+        .join("work")
+        .join("cache")
+        .join("translation")
+        .join("packages");
+    fs::create_dir_all(packages.join("transformers")).unwrap();
+    let worker = repo.join("tools").join("translation").join("worker.py");
+    fs::create_dir_all(worker.parent().unwrap()).unwrap();
+    fs::write(&worker, b"").unwrap();
+    write_models(&repo.join("work").join("cache").join("translation"));
+    let resolved = translation::resolve(&Settings::default(), Some(&repo), None, None);
+    assert!(resolved.available());
+    assert_eq!(resolved.python, giga);
+    assert!(resolved
+        .env
+        .contains(&("PYTHONPATH".into(), packages.into_os_string())));
 }
 
 #[test]

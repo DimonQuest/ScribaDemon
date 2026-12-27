@@ -1,41 +1,69 @@
+export type LanguageCode = "ru" | "en";
+export type TranslationStatus =
+  | "translated"
+  | "disabled"
+  | "same-language"
+  | "unknown-language"
+  | "unknown-layout"
+  | "expired"
+  | "missing"
+  | "invalid"
+  | "unsupported"
+  | "empty"
+  | "too_long"
+  | "incomplete"
+  | "bad_request"
+  | "unavailable";
+
 export type TranslationInfo = {
-  status: string;
+  status: TranslationStatus;
   translated?: boolean;
-  speech?: string | null;
-  layout?: string | null;
-  target?: string | null;
+  speech?: LanguageCode | null;
+  layout?: LanguageCode | null;
+  target?: LanguageCode | null;
 };
 
 export type TranslationResult = TranslationInfo & { text: string };
 
 type Translate = (ru: string, en: string) => string;
 
-export function directionLabel(info: TranslationInfo, t: Translate): string {
+function routeOf(info: TranslationInfo): string {
   const speech = info.speech?.toUpperCase();
   const layout = info.layout?.toUpperCase();
-  const route = speech && layout ? `${speech} → ${layout}` : "";
-  if (info.translated && info.status === "translated" && route) return route;
-  if (info.status === "same-language" && route) return route;
-  if (info.status === "disabled") return t("Перевод выключен", "Translation off");
-  if (info.status === "expired") {
-    return route
-      ? `${route} · ${t("сеанс завершён", "session ended")}`
-      : t("Сеанс завершён", "Session ended");
+  return speech && layout ? `${speech} → ${layout}` : "";
+}
+
+export function directionLabel(info: TranslationInfo, t: Translate): string {
+  const route = routeOf(info);
+  switch (info.status) {
+    case "translated":
+      if (info.translated && route) return route;
+      return route
+        ? `${route} · ${t("перевод недоступен", "translation unavailable")}`
+        : t("Без перевода", "No translation");
+    case "same-language":
+      return route || t("Без перевода", "No translation");
+    case "disabled":
+      return route
+        ? `${route} · ${t("перевод выключен", "translation off")}`
+        : t("Перевод выключен", "Translation off");
+    case "expired":
+      return route
+        ? `${route} · ${t("сеанс завершён", "session ended")}`
+        : t("Сеанс завершён", "Session ended");
+    case "unknown-language":
+      return route
+        ? `${route} · ${t("язык не определён", "language not detected")}`
+        : t("Без перевода", "No translation");
+    case "unknown-layout":
+      return route
+        ? `${route} · ${t("раскладка не определена", "layout not detected")}`
+        : t("Без перевода", "No translation");
+    default:
+      return route
+        ? `${route} · ${t("перевод недоступен", "translation unavailable")}`
+        : t("Без перевода", "No translation");
   }
-  if (info.status === "unknown-language") {
-    return route
-      ? `${route} · ${t("язык не определён", "language not detected")}`
-      : t("Без перевода", "No translation");
-  }
-  if (info.status === "unknown-layout") {
-    return route
-      ? `${route} · ${t("раскладка не определена", "layout not detected")}`
-      : t("Без перевода", "No translation");
-  }
-  if (info.status === "translated") return route || t("Без перевода", "No translation");
-  return route
-    ? `${route} · ${t("перевод недоступен", "translation unavailable")}`
-    : t("Без перевода", "No translation");
 }
 
 export function translationNotice(info: TranslationInfo, t: Translate): string {

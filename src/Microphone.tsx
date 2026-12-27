@@ -53,7 +53,7 @@ export function Microphone({t, page, open, format}: {
   const [listingFailed, setListingFailed] = useState(false);
   const [device, setDevice] = useState("");
   const [models, setModels] = useState<string[]>([]);
-  const [model, setModel] = useState(()=>localStorage.getItem("profile.path") || "");
+  const [model, setModel] = useState(()=>localStorage.getItem("profile.path") || localStorage.getItem("profile.model") || "");
   const [queued,setQueued]=useState("");
   useEffect(()=>{
     if (!isTauri()) return;
@@ -113,7 +113,7 @@ export function Microphone({t, page, open, format}: {
       void recorder[action]();
     }
   }
-  const shortcuts = <><OverlayControl t={t} visible={visible} snapshot={text === undefined ? snapshot : {...snapshot, text: format(text) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
+  const shortcuts = <><OverlayControl t={t} visible={visible} snapshot={text === undefined ? snapshot : {...snapshot, text: (snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
   if (!visible) return <>{shortcuts}</>;
   const deviceHelp = t("Подключите микрофон, разрешите доступ для классических приложений в параметрах Windows и обновите список.",
     "Reconnect your microphone, allow desktop microphone access in Windows settings and refresh the list.");
@@ -151,7 +151,11 @@ export function Microphone({t, page, open, format}: {
     {listingFailed && <p role="alert">{deviceHelp}</p>}
     <label>{t("Папка модели Vosk", "Vosk model folder")}
       <input type="text" list="models" disabled={busy || !desktop} value={model}
-        placeholder="C:\Models\vosk-model-small-ru-0.22" spellCheck={false} onChange={e => {localStorage.removeItem("profile.path");setModel(e.target.value)}}/>
+        placeholder="C:\Models\vosk-model-small-ru-0.22" spellCheck={false} onChange={e => {
+          localStorage.removeItem("profile.path");
+          localStorage.setItem("profile.model", e.target.value);
+          setModel(e.target.value);
+        }}/>
       <datalist id="models">{models.map(path => <option key={path} value={path}/>)}</datalist>
     </label>
     <small>{t("Аудио не сохраняется. Остановите запись в течение 30 минут. При выходе из раздела запись отменяется.",

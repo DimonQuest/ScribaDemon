@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { directionLabel, type TranslationInfo } from "./translation";
+import {
+  directionLabel,
+  type LanguageCode,
+  type TranslationInfo,
+  type TranslationStatus,
+} from "./translation";
 
 type Translate = (ru: string, en: string) => string;
 type Settings = { enabled: boolean; python: string; worker: string; models: string };
 type State = {
   settings: Settings;
-  python: string;
-  worker: string;
-  models: string;
+  resolved: { python: string; worker: string; models: string };
   available: boolean;
   reason: "python" | "worker" | "models" | null;
-  speech: string | null;
-  layout: string | null;
-  target: string | null;
+  status: TranslationStatus;
+  speech: LanguageCode | null;
+  layout: LanguageCode | null;
+  target: LanguageCode | null;
 };
 
 const initial: Settings = { enabled: true, python: "", worker: "", models: "" };
@@ -27,7 +31,7 @@ export function TranslationSettings({t}: {t: Translate}) {
 
   async function load() {
     if (!desktop) return;
-    const model = localStorage.getItem("profile.path") ?? "";
+    const model = localStorage.getItem("profile.path") || localStorage.getItem("profile.model") || "";
     const next = await invoke<State>("translation_state", { model });
     setState(next);
     setForm(next.settings);
@@ -72,11 +76,8 @@ export function TranslationSettings({t}: {t: Translate}) {
   }
 
   const info: TranslationInfo = {
-    status: !state.settings.enabled ? "disabled"
-      : state.target ? (state.available ? "translated" : "unavailable")
-      : state.speech && state.layout && state.speech === state.layout ? "same-language"
-      : state.speech ? "unknown-layout" : "unknown-language",
-    translated: !!state.target && state.available,
+    status: state.status,
+    translated: state.status === "translated",
     speech: state.speech,
     layout: state.layout,
     target: state.target,
@@ -102,8 +103,10 @@ export function TranslationSettings({t}: {t: Translate}) {
     </section>
     <section>
       <p>{t("Язык речи (модель)", "Speech language (model)")}: <strong>{state.speech ? state.speech.toUpperCase() : "—"}</strong></p>
-      <p>{t("Раскладка сейчас", "Current layout")}: <strong>{state.layout ? state.layout.toUpperCase() : "—"}</strong></p>
+      <p>{t("Раскладка этого окна", "Layout of this window")}: <strong>{state.layout ? state.layout.toUpperCase() : "—"}</strong></p>
       <p>{t("Направление", "Direction")}: <strong>{directionLabel(info, t)}</strong></p>
+      <small>{t("Направление окончательно определяется по раскладке целевого поля при запуске диктовки.",
+        "The direction is determined from the target field's layout when dictation starts.")}</small>
       <p role="status">{state.available ? t("Локальный переводчик готов.", "The local translator is ready.") : missing}</p>
     </section>
     <section>
@@ -111,15 +114,15 @@ export function TranslationSettings({t}: {t: Translate}) {
       <p>{t("Запускается отдельный локальный процесс OPUS-MT; текст не покидает компьютер.",
         "A local OPUS-MT process is used; text never leaves this computer.")}</p>
       <label>{t("Python (пусто — найти автоматически)", "Python (empty — find automatically)")}
-        <input value={form.python} placeholder={state.python || "python.exe"} disabled={busy}
+        <input value={form.python} placeholder={state.resolved.python || "python.exe"} disabled={busy}
           spellCheck={false} onChange={event => updated({python: event.target.value})}/>
       </label>
       <label>{t("Сценарий worker.py (пусто — найти автоматически)", "worker.py script (empty — find automatically)")}
-        <input value={form.worker} placeholder={state.worker || "tools/translation/worker.py"} disabled={busy}
+        <input value={form.worker} placeholder={state.resolved.worker || "tools/translation/worker.py"} disabled={busy}
           spellCheck={false} onChange={event => updated({worker: event.target.value})}/>
       </label>
       <label>{t("Папка моделей перевода (пусто — найти автоматически)", "Translation models folder (empty — find automatically)")}
-        <input value={form.models} placeholder={state.models || "models"} disabled={busy}
+        <input value={form.models} placeholder={state.resolved.models || "models"} disabled={busy}
           spellCheck={false} onChange={event => updated({models: event.target.value})}/>
       </label>
       <div className="actions">

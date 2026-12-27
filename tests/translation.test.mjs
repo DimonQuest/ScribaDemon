@@ -19,10 +19,18 @@ test("direction shows the chosen source and target languages for every case", ()
   );
   assert.equal(
     directionLabel({status:"disabled", translated:false, speech:"ru", layout:"en"}, t),
+    "RU → EN · перевод выключен"
+  );
+  assert.equal(
+    directionLabel({status:"disabled", translated:false, speech:null, layout:null}, t),
     "Перевод выключен"
   );
   assert.equal(
     directionLabel({status:"unavailable", translated:false, speech:"ru", layout:"en"}, t),
+    "RU → EN · перевод недоступен"
+  );
+  assert.equal(
+    directionLabel({status:"translated", translated:false, speech:"ru", layout:"en"}, t),
     "RU → EN · перевод недоступен"
   );
   assert.equal(

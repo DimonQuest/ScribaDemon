@@ -5,6 +5,6 @@
 .float-panel>div:not(.float-text) {display:flex;align-items:center;justify-content:space-between}
 .float-panel button {background:#6953e7;padding:6px 12px}
 .float-panel button:enabled:hover {background:#5940d9}
-.float-level,.float-direction { display: block; margin-top: 2px; font-size: 10px; opacity: .8; }
-.float-text {height:52px;margin-top:6px;overflow:auto;overflow-wrap:anywhere}
+.float-level,.float-text {height:52px;margin-top:6px;overflow:auto;overflow-wrap:anywhere}
+.float-direction {display:block;margin-top:2px;font-size:10px;opacity:.8}
 .float-level i {display:block;width:4px;border-radius:3px;background:#b9a2ff;transition:height .1s}

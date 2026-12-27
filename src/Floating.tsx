@@ -48,7 +48,7 @@ export function OverlayControl({t,visible,snapshot,action}:{
     tone.connect(gain).connect(ctx.destination);
     tone.onended=()=>void ctx.close();
     tone.start(); tone.stop(ctx.currentTime+.15);
-  },[snapshot,ru,mode]);
+  },[snapshot.phase,snapshot.level,snapshot.text,snapshot.error,ru,mode]);
   if(!visible) return null;
   return <details>
     <summary>{t("Плавающее окно и сигналы","Floating window and cues")}</summary>

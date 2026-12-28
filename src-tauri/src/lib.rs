@@ -19,9 +19,97 @@ impl Preferences {
                 worker TEXT NOT NULL DEFAULT '',
                 models TEXT NOT NULL DEFAULT ''
             );
-            INSERT OR IGNORE INTO translation(id) VALUES(1);",
+            INSERT OR IGNORE INTO translation(id) VALUES(1);
+            CREATE TABLE IF NOT EXISTS external_api (
+                op TEXT PRIMARY KEY CHECK(op IN ('speech','translation','enhance')),
+                external INTEGER NOT NULL DEFAULT 0,
+                base_url TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT '',
+                key_blob BLOB NOT NULL DEFAULT x''
+            );",
         )?;
+        for op in external::OPERATIONS {
+            db.execute(
+                "INSERT OR IGNORE INTO external_api(op) VALUES(?1)",
+                [op],
+            )?;
+        }
         Ok(Self(db))
+    }
+
+    /// Decrypted provider settings. The key lives here only in memory, right
+    /// before it signs a request; the database stores a DPAPI blob.
+    pub fn external_settings(&self) -> Result<external::Settings> {
+        let mut settings = external::Settings::default();
+        let mut statement = self.0.prepare(
+            "SELECT op, external, base_url, model, key_blob FROM external_api",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)? != 0,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Vec<u8>>(4)?,
+            ))
+        })?;
+        for row in rows {
+            let (op, external, base_url, model, key_blob) = row?;
+            let key = if key_blob.is_empty() {
+                String::new()
+            } else {
+                // A corrupt or foreign DPAPI blob must fail the load instead
+                // of silently acting as an empty key (which would overwrite
+                // the stored secret on the next save).
+                let bytes = drafts::dpapi(&key_blob, false).map_err(|_| {
+                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                        "protection",
+                    )))
+                })?;
+                String::from_utf8(bytes).map_err(|_| {
+                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                        "protection",
+                    )))
+                })?
+            };
+            let endpoint = external::Endpoint {
+                external,
+                base_url,
+                model,
+                key,
+            };
+            match op.as_str() {
+                "speech" => settings.speech = endpoint,
+                "translation" => settings.translation = endpoint,
+                "enhance" => settings.enhance = endpoint,
+                _ => {}
+            }
+        }
+        Ok(settings)
+    }
+
+    pub fn set_external_settings(&self, settings: &external::Settings) -> Result<()> {
+        for (op, endpoint) in [
+            ("speech", &settings.speech),
+            ("translation", &settings.translation),
+            ("enhance", &settings.enhance),
+        ] {
+            let blob = if endpoint.key.is_empty() {
+                Vec::new()
+            } else {
+                drafts::dpapi(endpoint.key.as_bytes(), true).map_err(|_| {
+                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                        "protection",
+                    )))
+                })?
+            };
+            self.0.execute(
+                "UPDATE external_api SET external = ?2, base_url = ?3, model = ?4, key_blob = ?5 \
+                 WHERE op = ?1",
+                params![op, endpoint.external, endpoint.base_url, endpoint.model, blob],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn start_hidden(&self) -> Result<bool> {
@@ -66,6 +154,7 @@ impl Preferences {
 pub use scriba_speech::{SpeechEngine, SpeechError, Vosk};
 pub mod audio;
 pub mod drafts;
+pub mod external;
 pub mod history;
 pub mod models;
 pub mod gesture;

@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod draft_commands;
+mod external_commands;
 mod history_commands;
 mod microphone;
 mod profiles;
@@ -75,7 +76,11 @@ fn main() {
             hotkeys::configure_hotkeys, hotkeys::capture_indicator,
             translation_commands::set_translation_settings,
             translation_commands::translation_state,
-            translation_commands::translate_text
+            translation_commands::translate_text,
+            external_commands::external_state,
+            external_commands::set_external_settings,
+            external_commands::external_probe,
+            external_commands::enhance_text
         ])
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;

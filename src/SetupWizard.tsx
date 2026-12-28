@@ -19,7 +19,11 @@ const stepTitles: [string, string][] = [
 
 export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void }) {
   const desktop = isTauri();
-  const [state, setState] = useState<WizardState>(initialWizard);
+  const [state, setState] = useState<WizardState>(() => {
+    let device = "";
+    try { device = localStorage.getItem("profile.device") || ""; } catch { /* no storage */ }
+    return { ...initialWizard(), device };
+  });
   const [devices, setDevices] = useState<string[]>([]);
   const [models, setModels] = useState<string[]>([]);
   const [settings, setSettings] = useState<TranslationSettings>();
@@ -128,7 +132,11 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
     {step === "microphone" && <>
       <label>{t("Устройство ввода", "Input device")}
         <select value={state.device} disabled={busy || !desktop}
-          onChange={event => setState(previous => ({ ...previous, device: event.target.value }))}>
+          onChange={event => {
+            const device = event.target.value;
+            try { localStorage.setItem("profile.device", device); } catch { /* keep session only */ }
+            setState(previous => ({ ...previous, device }));
+          }}>
           <option value="">{t("По умолчанию в Windows", "Windows default")}</option>
           {devices.map((name, index) => <option key={index}>{name}</option>)}
         </select>

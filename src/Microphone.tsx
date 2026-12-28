@@ -52,7 +52,7 @@ export function Microphone({t, page, open, format}: {
   }));
   const [devices, setDevices] = useState<string[]>([]);
   const [listingFailed, setListingFailed] = useState(false);
-  const [device, setDevice] = useState("");
+  const [device, setDevice] = useState(()=>localStorage.getItem("profile.device") || "");
   const [models, setModels] = useState<string[]>([]);
   const [model, setModel] = useState(()=>localStorage.getItem("profile.path") || localStorage.getItem("profile.model") || "");
   const [queued,setQueued]=useState("");

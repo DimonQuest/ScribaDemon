@@ -13,15 +13,18 @@ import type { TranslationResult } from "./translation";
 
 type Translate = (ru: string, en: string) => string;
 
-export function Microphone({t, page, open, format}: {
+export function Microphone({t, page, open, format, commands}: {
   t: Translate;
   page: string;
   open: () => void;
   format: (text: string) => string;
+  commands: (text: string) => { text: string; cancel?: boolean };
 }) {
   const held = useRef(false);
   const formatter = useRef(format);
   formatter.current = format;
+  const commander = useRef(commands);
+  commander.current = commands;
   const [unsent, setUnsent] = useState(new Map<number,string>());
   function dismiss(id:number) {
     setUnsent(previous => {
@@ -39,6 +42,7 @@ export function Microphone({t, page, open, format}: {
     preview: id => invoke("capture_preview", {id}),
     cancel: id => invoke("cancel_capture", {id}),
     format: text => formatter.current(text),
+    commands: text => commander.current(text),
     translate: (session, text) => invoke<TranslationResult>("translate_text", {session, text}),
     deliver: (id, text, confirm) => invoke("deliver_capture", {id,text,confirm}),
     stop: id => invoke("stop_capture", {id})

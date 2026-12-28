@@ -1,6 +1,6 @@
 use scribademon::updates::{
     check, decide, installer_file_name, is_trusted_installer_url, prepare_install,
-    status_from_error, Decision, NetError, Status, Version,
+    status_from_error, Decision, ErrorCode, NetError, Status, Version,
 };
 use scribademon::Preferences;
 
@@ -172,10 +172,19 @@ fn status_json_matches_the_about_page_contract() {
     );
     assert_eq!(
         serde_json::to_value(Status::Error {
-            message: "m".into()
+            code: ErrorCode::Unauthorized,
+            status: None,
         })
         .unwrap(),
-        serde_json::json!({"state": "error", "message": "m"})
+        serde_json::json!({"state": "error", "code": "unauthorized"})
+    );
+    assert_eq!(
+        serde_json::to_value(Status::Error {
+            code: ErrorCode::Http,
+            status: Some(500),
+        })
+        .unwrap(),
+        serde_json::json!({"state": "error", "code": "http", "status": 500})
     );
 }
 
@@ -209,20 +218,39 @@ fn offline_and_http_failures_become_non_fatal_statuses() {
         status_from_error(NetError::Offline("dns".into())),
         Status::Offline
     );
-    assert!(matches!(
+    assert_eq!(
         status_from_error(NetError::Http(404)),
-        Status::Error { ref message } if message.contains("private")
-    ));
-    assert!(matches!(
+        Status::Error {
+            code: ErrorCode::NotFound,
+            status: None,
+        }
+    );
+    assert_eq!(
         status_from_error(NetError::Http(401)),
-        Status::Error { ref message } if message.contains("token")
-    ));
+        Status::Error {
+            code: ErrorCode::Unauthorized,
+            status: None,
+        }
+    );
     assert_eq!(
         status_from_error(NetError::Http(500)),
         Status::Error {
-            message: "HTTP 500".into()
+            code: ErrorCode::Http,
+            status: Some(500),
         }
     );
+    // Every failure is a fixed code; the frontend owns all user-facing text.
+    for error in [
+        NetError::Http(403),
+        NetError::Http(404),
+        NetError::Protocol(ErrorCode::ResponseTooLarge),
+    ] {
+        let code = match status_from_error(error) {
+            Status::Error { code, .. } => serde_json::to_string(&code).unwrap(),
+            other => panic!("expected an error code, got {other:?}"),
+        };
+        assert!(code.starts_with('"') && code.ends_with('"'));
+    }
 }
 
 #[test]
@@ -232,13 +260,25 @@ fn installation_requires_explicit_confirmation_and_a_github_exe() {
         prepare_install(true, setup).unwrap(),
         "ScribaDemon_1.0.0_x64-setup.exe"
     );
-    assert!(prepare_install(false, setup).is_err());
-    assert!(prepare_install(true, "https://example.test/ScribaDemon_1.0.0_x64-setup.exe").is_err());
-    assert!(prepare_install(
-        true,
-        "https://github.com/o/r/releases/download/v1/ScribaDemon-portable-x64.zip"
-    )
-    .is_err());
+    assert_eq!(
+        prepare_install(false, setup),
+        Err(ErrorCode::ConfirmationRequired)
+    );
+    assert_eq!(
+        prepare_install(true, "https://example.test/ScribaDemon_1.0.0_x64-setup.exe"),
+        Err(ErrorCode::UntrustedInstaller)
+    );
+    assert_eq!(
+        prepare_install(
+            true,
+            "https://github.com/o/r/releases/download/v1/ScribaDemon-portable-x64.zip"
+        ),
+        Err(ErrorCode::NotInstaller)
+    );
+    assert_eq!(
+        prepare_install(true, "http://github.com/o/r/releases/download/v1/setup.exe"),
+        Err(ErrorCode::UntrustedInstaller)
+    );
 }
 
 #[test]

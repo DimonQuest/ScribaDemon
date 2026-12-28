@@ -6,6 +6,7 @@ mod history_commands;
 mod microphone;
 mod profiles;
 mod delivery;
+mod place_capture;
 mod catalog;
 mod overlay;
 mod hotkeys;

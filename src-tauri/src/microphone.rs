@@ -425,7 +425,17 @@ pub fn capture_preview(state: State<'_, Recorder>, id: u32) -> Outcome<String> {
 }
 
 #[tauri::command]
-pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<Option<u8>> {
+pub async fn capture_level(app: tauri::AppHandle, id: u32) -> Outcome<Option<u8>> {
+    // The place check may run UI Automation; keep it off the main thread so
+    // the 100 ms level poll cannot stall window events.
+    tauri::async_runtime::spawn_blocking(move || capture_level_now(&app, id))
+        .await
+        .map_err(|_| "device")?
+}
+
+fn capture_level_now(app: &tauri::AppHandle, id: u32) -> Outcome<Option<u8>> {
+    use tauri::Manager;
+    let state = app.state::<Recorder>();
     let mut guard = state.0.lock().map_err(|_| "device")?;
     let session = guard.as_mut().filter(|s| s.id == id).ok_or("expired")?;
     if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
@@ -474,7 +484,7 @@ pub async fn stop_capture(
     id: u32,
 ) -> Outcome<End> {
     let mut session = state.take(id)?;
-    if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
+    if session.anchor.as_ref().is_some_and(|a| !a.confirmed()) {
         session.anchor = None;
     }
     let _ = session.end.send(Finish::Stop);
@@ -555,9 +565,12 @@ pub async fn stop_capture(
                 });
             }
         }
-        if session.dictation && anchor.is_none() && !text.trim().is_empty() {
-            // The place could not be identified or changed without a stored
-            // place key: keep the fragment as an unassigned editable draft.
+        let anchor_place = anchor.as_ref().and_then(crate::delivery::Anchor::place_key);
+        if session.dictation && anchor_place.is_none() && !text.trim().is_empty() {
+            // The place could not be identified reliably (missing parts or an
+            // ambiguous chat/tab/document) or changed without a stored place
+            // key: keep the fragment as an unassigned editable draft. Nothing
+            // is inserted automatically; the user chooses a draft manually.
             let saved = save_unplaced(&text, incognito);
             if saved.is_ok() {
                 return Ok(End {

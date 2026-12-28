@@ -38,6 +38,14 @@ export function defaultCommands(): VoiceCommand[] {
   ];
 }
 
+/** Keeps saved choices (including disabled ones) and adds defaults introduced later. */
+export function mergeCommands(
+  saved: readonly VoiceCommand[], defaults: readonly VoiceCommand[]
+): VoiceCommand[] {
+  const known = new Set(saved.map(command => command.id));
+  return [...saved, ...defaults.filter(command => !known.has(command.id))];
+}
+
 export function readCommands(json: string): VoiceCommand[] {
   const values: unknown = JSON.parse(json);
   if (!Array.isArray(values)) throw new Error("Expected an array of voice commands");
@@ -50,7 +58,7 @@ export function readCommands(json: string): VoiceCommand[] {
       saved.phrases.some(phrase => typeof phrase !== "string" || !phrase.trim())) {
       throw new Error("Command needs at least one phrase");
     }
-    if (saved.kind === "insert" && typeof saved.insert !== "string") {
+    if (saved.kind === "insert" && (typeof saved.insert !== "string" || !saved.insert.trim())) {
       throw new Error("Insert command needs a symbol");
     }
     return value as VoiceCommand;
@@ -110,6 +118,7 @@ export function applyVoiceCommands(text: string, commands: readonly VoiceCommand
   if (!applied) return {text, cancel: false};
   result += text.slice(last);
   result = result
+    .replace(/^[ \t]+/, "")
     .replace(/[ \t]+([,.)!?"»\]])/g, "$1")
     .replace(/([(["«]) +/g, "$1")
     .replace(/[ \t]*\n[ \t]*/g, "\n")

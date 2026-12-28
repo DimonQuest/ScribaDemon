@@ -1,14 +1,13 @@
 import { useState } from "react";
-import { defaultCommands, readCommands, type CommandKind, type VoiceCommand } from "./commands";
+import { defaultCommands, mergeCommands, readCommands, type CommandKind, type VoiceCommand } from "./commands";
 
 type Translate = (ru: string, en: string) => string;
 const key = "scribademon.commands";
+let sequence = 0;
 
 export function readCommandPreferences(): VoiceCommand[] {
   try {
-    const saved = readCommands(localStorage.getItem(key) ?? "[]");
-    const known = new Set(saved.map(command => command.id));
-    return [...saved, ...defaultCommands().filter(command => !known.has(command.id))];
+    return mergeCommands(readCommands(localStorage.getItem(key) ?? "[]"), defaultCommands());
   } catch {
     return defaultCommands();
   }
@@ -37,6 +36,18 @@ export function CommandSettings({t, commands, onChange}: {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState("");
 
+  function splitPhrases(value: string) {
+    return value.split(",").map(phrase => phrase.trim()).filter(Boolean);
+  }
+
+  function clearDraft(id: string) {
+    setDrafts(previous => {
+      const next = {...previous};
+      delete next[id];
+      return next;
+    });
+  }
+
   function update(command: VoiceCommand, patch: Partial<VoiceCommand>) {
     onChange(commands.map(item => item.id === command.id ? {...item, ...patch} : item));
   }
@@ -44,28 +55,33 @@ export function CommandSettings({t, commands, onChange}: {
   function commitPhrases(command: VoiceCommand) {
     const draft = drafts[command.id];
     if (draft === undefined) return;
-    const list = draft.split(",").map(phrase => phrase.trim()).filter(Boolean);
-    setDrafts(previous => {
-      const next = {...previous};
-      delete next[command.id];
-      return next;
-    });
+    const list = splitPhrases(draft);
+    clearDraft(command.id);
     if (list.length) update(command, {phrases: list});
+  }
+
+  function toggle(command: VoiceCommand, enabled: boolean) {
+    // A switch can be clicked straight from a phrase input, before its blur commits.
+    const draft = drafts[command.id];
+    const list = draft === undefined ? [] : splitPhrases(draft);
+    if (draft !== undefined) clearDraft(command.id);
+    update(command, {...(list.length ? {phrases: list} : {}), enabled});
   }
 
   function add(event: React.FormEvent) {
     event.preventDefault();
-    const list = phrases.split(",").map(phrase => phrase.trim()).filter(Boolean);
+    const list = splitPhrases(phrases);
     if (!list.length) {
       setFeedback(t("Укажите хотя бы одну фразу.", "Enter at least one phrase."));
       return;
     }
-    if (kind === "insert" && !insert) {
+    if (kind === "insert" && !insert.trim()) {
       setFeedback(t("Укажите символ для вставки.", "Enter the symbol to insert."));
       return;
     }
+    sequence++;
     const command: VoiceCommand = {
-      id: `custom.${Date.now().toString(36)}`,
+      id: `custom.${Date.now().toString(36)}.${sequence.toString(36)}`,
       kind, phrases: list, enabled: true, custom: true,
       ...(kind === "insert" ? {insert} : {})
     };
@@ -76,6 +92,7 @@ export function CommandSettings({t, commands, onChange}: {
   }
 
   return <>
+    <h3>{t("Голосовые команды", "Voice commands")}</h3>
     <p><small>{t(
       "Отключённые команды не распознаются: их фразы остаются обычным текстом. Сообщение голосом не отправляется автоматически.",
       "Disabled commands are not recognized: their phrases stay plain text. Messages are never sent automatically."
@@ -83,7 +100,7 @@ export function CommandSettings({t, commands, onChange}: {
     <ul>{commands.map(command => <li key={command.id}>
       <label>
         <input type="checkbox" role="switch" checked={command.enabled}
-          onChange={event => update(command, {enabled: event.target.checked})} />
+          onChange={event => toggle(command, event.target.checked)} />
         <span>{t(kinds[command.kind][0], kinds[command.kind][1])}{command.insert ? ` · ${command.insert}` : ""}</span>
       </label>
       <input aria-label={t("Фразы через запятую", "Comma-separated phrases")}

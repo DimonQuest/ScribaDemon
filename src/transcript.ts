@@ -63,16 +63,20 @@ function clean(text: string, mode: Mode) {
   return result.replace(numberPattern, word => String(numbers.get(word.toLowerCase())));
 }
 
-export function formatTranscript(text: string, mode: Mode, rules: readonly Replacement[]): string {
+/** Applies the user dictionary only; shared by local and external enhancement. */
+export function applyDictionary(text: string, rules: readonly Replacement[]): string {
   const replacements = new Map(rules.map(({from, to}) => [from.toLowerCase(), to]));
+  if (!replacements.size) return text;
+  return text.replace(phrasePattern(replacements.keys()), from => replacements.get(from.toLowerCase()) ?? from);
+}
+
+export function formatTranscript(text: string, mode: Mode, rules: readonly Replacement[]): string {
   if (mode !== "verbatim") {
     // Keep quoted speech and identifiers intact during automatic cleanup.
     text = text.split(/("[^"]*"|«[^»]*»|`[^`]*`)/u)
       .map((part, index) => index % 2 ? part : clean(part, mode)).join("").trim();
   }
-  if (replacements.size) {
-    text = text.replace(phrasePattern(replacements.keys()), from => replacements.get(from.toLowerCase()) ?? from);
-  }
+  text = applyDictionary(text, rules);
   if (mode === "verbatim" || !text) return text;
   text = text.replace(/^\p{Ll}/u, letter => letter.toUpperCase());
   return /[.!?…]["»]?$/.test(text) ? text : text + ".";

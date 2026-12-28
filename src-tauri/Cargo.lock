@@ -3036,7 +3036,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "scriba-speech"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "hound",
  "libloading 0.8.9",
@@ -3045,7 +3045,7 @@ dependencies = [
 
 [[package]]
 name = "scribademon"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "rusqlite",

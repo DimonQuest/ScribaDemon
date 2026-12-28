@@ -1,0 +1,32 @@
+# История изменений / Changelog
+
+Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/); версии следуют [SemVer](https://semver.org/lang/ru/). / Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
+
+## 1.0.0 — кандидат на выпуск (release candidate), 2026-12-28
+
+Публичный выпуск не создан. Кандидат подготовлен для финальной проверки; аппаратные и ручные сценарии из [отчёта о готовности](docs/release-readiness.md) ещё не выполнены. / No public release has been created. This candidate is prepared for final verification; hardware and manual scenarios from the [release-readiness report](docs/release-readiness.md) are still open.
+
+### Добавлено / Added
+
+- Локальная диктовка RU/EN на Vosk с потоковым предпросмотром, выбором микрофона, шумоподавлением и остановкой после паузы; плавающая кнопка у курсора, режим клавиатуры и закреплённая позиция. / Local RU/EN Vosk dictation with streaming preview, microphone selection, noise attenuation and pause-based stop; floating caret button, keyboard mode and pinned fallback.
+- Горячие клавиши, удержание, отмена по Esc, трей и автозапуск. / Hotkeys, push-to-talk, Esc cancel, tray and autostart.
+- Режимы оформления «дословный», «стандартный», «умный», словарь замен с импортом и экспортом, голосовые команды на двух языках. / Verbatim, standard and smart formatting modes, a replacement dictionary with import/export, bilingual voice commands.
+- Зашифрованные Windows DPAPI черновики, независимые места ввода (приложение, окно, чат, вкладка, документ), восстановление после сбоя, срок хранения, инкогнито. / DPAPI-encrypted drafts, independent input places (app, window, chat, tab, document), crash recovery, retention and incognito.
+- Безопасная вставка в стандартные Win32 Edit-поля с повторной проверкой адресата, подтверждением смены выделения и ручным копированием для поддерживаемых только вручную полей. / Safe insertion into standard Win32 Edit fields with target re-check, selection-change confirmation and manual copy for unsupported fields.
+- История последних 50 диктовок с шифрованием, очисткой и отключением. / History of the latest 50 dictations with encryption, clearing and opt-out.
+- Перевод RU ↔ EN по раскладке через локальный OPUS-MT. / RU ↔ EN layout translation via local OPUS-MT.
+- Мастер первого запуска, профиль Lite, менеджер моделей, диагностика без текстов диктовок. / First-run wizard, Lite profile, model manager and diagnostics without transcripts.
+- Внешние OpenAI-совместимые API, LM Studio и Ollama для распознавания, перевода и улучшения текста; ключи в DPAPI; индикатор внешней передачи. / External OpenAI-compatible APIs, LM Studio and Ollama for recognition, translation and enhancement; DPAPI keys and an external-transfer indicator.
+- Установщик NSIS, Portable-сборка и отключаемая проверка обновлений GitHub Releases с подтверждаемой установкой. / NSIS installer, Portable build and opt-out GitHub Releases update checks with confirmed installation.
+- Материалы открытого проекта: GPL-3.0-only, README RU/EN, правила участия и поведения, политики безопасности и приватности, шаблоны GitHub, отчёт о готовности. / Open-project materials: GPL-3.0-only, RU/EN README, contribution and conduct rules, security and privacy policies, GitHub templates and the release-readiness report.
+
+### Ограничения кандидата / Candidate limitations
+
+- Поддерживается только профиль Lite (Vosk/CPU); Balanced и Quality недоступны. / Only the Lite profile (Vosk/CPU) is supported; Balanced and Quality are unavailable.
+- Ускорение CUDA/Vulkan проверено только в стендовых адаптерах и не подключено к приложению. / CUDA/Vulkan acceleration exists only in benchmark adapters and is not connected to the app.
+- Подпись кода не настроена; телеметрия только сохраняет переключатель и ничего не отправляет. / Code signing is not configured; the telemetry switch only persists the choice and sends nothing.
+- Не выполнены проверки на Windows 10, CPU без дискретной графики, AMD и Intel, замеры задержек окна/предпросмотра/обработки, простоя, физического микрофона, реальных приложений и установщика на чистых машинах. / Checks on Windows 10, CPU-only, AMD and Intel, window/preview/processing latency, idle load, a physical microphone, real applications and the installer on clean machines have not been performed.
+
+## 0.1.0 — прототип
+
+Начальные спецификации и прототип до финальной проверки. / Initial specifications and prototype before the final check.

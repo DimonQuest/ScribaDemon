@@ -18,6 +18,8 @@ export type Capture = {
   preview?: string;
   error?: string;
   translation?: TranslationInfo;
+  /** Why external text enhancement failed; the source text was kept. */
+  enhancement?: string;
 };
 
 type StopResult = string | {
@@ -29,7 +31,12 @@ type StopResult = string | {
 
 type CommandOutcome = { text: string; cancel?: boolean };
 type Backend = {
+  /** Local formatting: dictionary, mode cleanup and punctuation. */
   format?(text:string): string;
+  /** Dictionary replacements shared with the external enhancement path. */
+  dictionary?(text: string): string;
+  /** External text enhancement; only present when the user chose it. */
+  enhance?(text: string): Promise<string>;
   commands?(text: string): CommandOutcome;
   translate?(session:number, text:string): Promise<TranslationResult>;
   deliver?(id:number, text:string, confirm:boolean): Promise<Receipt>;
@@ -154,8 +161,26 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
         let rendered = text;
         let receipt: Receipt = "manual";
         let translation: TranslationInfo | undefined;
+        let enhancement: string | undefined;
         try {
-          rendered = api.format ? api.format(text) : text;
+          if (api.enhance) {
+            // The provider choice is exclusive: when external enhancement is
+            // chosen, the local formatter is skipped. Dictionary replacements
+            // stay local and run before the text can leave the computer; a
+            // failure here throws before any request is built.
+            const base = api.dictionary ? api.dictionary(text) : text;
+            try {
+              const enhanced = await api.enhance(base);
+              if (generation !== version) return;
+              rendered = enhanced;
+            } catch (e) {
+              if (generation !== version) return;
+              enhancement = String(e);
+              rendered = base;
+            }
+          } else {
+            rendered = api.format ? api.format(text) : text;
+          }
           if (api.translate && rendered.trim()) {
             try {
               const { text: translated, ...info } = await api.translate(session, rendered);
@@ -182,7 +207,8 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
         if (generation !== version) return;
         show({
           phase:"off", level:0, text, rendered, session, receipt,
-          ...(translation ? {translation} : {})
+          ...(translation ? {translation} : {}),
+          ...(enhancement ? {enhancement} : {})
         });
         // History is best effort: a failed write must not affect the finished transcript.
         if (api.record && rendered.trim()) await api.record(rendered).catch(() => {});

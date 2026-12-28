@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod draft_commands;
+mod external_commands;
 mod history_commands;
 mod microphone;
 mod profiles;
@@ -11,6 +12,7 @@ mod catalog;
 mod overlay;
 mod hotkeys;
 mod translation_commands;
+mod update_commands;
 use scribademon::Preferences;
 use std::sync::Mutex;
 use tauri::{
@@ -43,6 +45,23 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     if enabled { startup.enable() } else { startup.disable() }.map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn onboarding_state(store: State<'_, Store>) -> Result<scribademon::Onboarding, String> {
+    store.lock().map_err(|e| e.to_string())?.onboarding().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_onboarding(
+    store: State<'_, Store>,
+    onboarding: scribademon::Onboarding,
+) -> Result<(), String> {
+    store
+        .lock()
+        .map_err(|e| e.to_string())?
+        .set_onboarding(&onboarding)
+        .map_err(|e| e.to_string())
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -73,6 +92,7 @@ fn main() {
             profiles::set_retention,
             overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
+            onboarding_state, set_onboarding,
             catalog::model_status, catalog::model_action,
             microphone::microphones, microphone::local_speech_models,
             microphone::start_capture, microphone::capture_level, microphone::capture_preview,
@@ -80,7 +100,17 @@ fn main() {
             hotkeys::configure_hotkeys, hotkeys::capture_indicator,
             translation_commands::set_translation_settings,
             translation_commands::translation_state,
-            translation_commands::translate_text
+            translation_commands::translate_text,
+            update_commands::app_version,
+            update_commands::update_checks_enabled,
+            update_commands::set_update_checks,
+            update_commands::update_check,
+            update_commands::open_update_page,
+            update_commands::install_update,
+            external_commands::external_state,
+            external_commands::set_external_settings,
+            external_commands::external_probe,
+            external_commands::enhance_text
         ])
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;

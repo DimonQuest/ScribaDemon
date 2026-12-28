@@ -1,6 +1,6 @@
 # Перевод по раскладке
 
-ScribaDemon переводит расшифровку локально: выбранная модель Vosk задаёт язык речи, а раскладка клавиатуры поля ввода — язык, на котором нужен текст. Переводчик запускается отдельным локальным процессом и не обращается к сети.
+ScribaDemon переводит расшифровку локально: выбранная модель Vosk задаёт язык речи, а раскладка клавиатуры поля ввода — язык, на котором нужен текст. Переводчик запускается отдельным локальным процессом и не обращается к сети. В разделе «Внешние API» перевод можно отдельно переключить на собственный OpenAI-совместимый сервис: тогда переводчику уходит только текст, а при сбое внешнего сервиса исходный текст сохраняется ([подробнее](external-apis.md)).
 
 | Язык модели Vosk | Раскладка поля | Результат при включённом переводе |
 |---|---|---|
@@ -27,7 +27,7 @@ ScribaDemon переводит расшифровку локально: выбр
 
 ## English
 
-ScribaDemon translates transcripts locally: the selected Vosk model defines the speech language, and the keyboard layout of the input field defines the language of the output text. The translator runs as a local child process and never uses the network.
+ScribaDemon translates transcripts locally: the selected Vosk model defines the speech language, and the keyboard layout of the input field defines the language of the output text. The translator runs as a local child process and never uses the network. On the External APIs page translation can be switched separately to your own OpenAI-compatible service: only text is sent, and an external failure keeps the source text ([details](external-apis.md)).
 
 With translation enabled, matching speech and layout languages keep the source text, while RU speech with an EN layout produces English and EN speech with a RU layout produces Russian. Translation disabled, an unknown model language, or an unknown layout keeps the source text. The chosen direction is shown in the Translation section and next to the dictation result, including in the floating panel.
 

@@ -15,6 +15,7 @@ type State = {
   available: boolean;
   reason: "python" | "worker" | "models" | null;
   status: TranslationStatus;
+  external?: boolean;
   speech: LanguageCode | null;
   layout: LanguageCode | null;
   target: LanguageCode | null;
@@ -107,12 +108,20 @@ export function TranslationSettings({t}: {t: Translate}) {
       <p>{t("Направление", "Direction")}: <strong>{directionLabel(info, t)}</strong></p>
       <small>{t("Направление окончательно определяется по раскладке целевого поля при запуске диктовки.",
         "The direction is determined from the target field's layout when dictation starts.")}</small>
-      <p role="status">{state.available ? t("Локальный переводчик готов.", "The local translator is ready.") : missing}</p>
+      <p role="status">{state.external
+        ? (state.status === "disabled"
+            ? t("Перевод выключен.", "Translation is off.")
+            : t("Перевод выполняется через внешний API, настроенный в разделе «Внешние API».",
+                "Translation uses the external API configured on the External APIs page."))
+        : state.available ? t("Локальный переводчик готов.", "The local translator is ready.") : missing}</p>
     </section>
     <section>
       <h3>{t("Локальный переводчик", "Local translator")}</h3>
-      <p>{t("Запускается отдельный локальный процесс OPUS-MT; текст не покидает компьютер.",
-        "A local OPUS-MT process is used; text never leaves this computer.")}</p>
+      <p>{state.external
+        ? t("Пока выбран внешний API; локальные пути сохранятся и снова заработают после возврата к локальному переводу.",
+            "The external API is currently selected; these local paths are kept and work again after switching back to local translation.")
+        : t("Запускается отдельный локальный процесс OPUS-MT; текст не покидает компьютер.",
+            "A local OPUS-MT process is used; text never leaves this computer.")}</p>
       <label>{t("Python (пусто — найти автоматически)", "Python (empty — find automatically)")}
         <input value={form.python} placeholder={state.resolved.python || "python.exe"} disabled={busy}
           spellCheck={false} onChange={event => updated({python: event.target.value})}/>

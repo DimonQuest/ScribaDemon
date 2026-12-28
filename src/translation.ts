@@ -13,6 +13,11 @@ export type TranslationStatus =
   | "too_long"
   | "incomplete"
   | "bad_request"
+  | "external_config"
+  | "external_network"
+  | "external_auth"
+  | "external_http"
+  | "external_response"
   | "unavailable";
 
 export type TranslationInfo = {
@@ -94,6 +99,16 @@ export function translationNotice(info: TranslationInfo, t: Translate): string {
       return t("Перевод не завершён — оставлен исходный текст.", "The translation is incomplete — source text kept.");
     case "bad_request":
       return t("Ошибка запроса перевода — оставлен исходный текст.", "The translation request failed — source text kept.");
+    case "external_config":
+      return t("Проверьте адрес и модель внешнего API — оставлен исходный текст.", "Check the external API address and model — source text kept.");
+    case "external_network":
+      return t("Внешний API недоступен — оставлен исходный текст.", "The external API is unreachable — source text kept.");
+    case "external_auth":
+      return t("Внешний API отклонил ключ — оставлен исходный текст.", "The external API rejected the key — source text kept.");
+    case "external_http":
+      return t("Внешний API вернул ошибку — оставлен исходный текст.", "The external API returned an error — source text kept.");
+    case "external_response":
+      return t("Внешний API вернул неожиданный ответ — оставлен исходный текст.", "The external API returned an unexpected response — source text kept.");
     default:
       return t("Переводчик недоступен — оставлен исходный текст.", "The translator is unavailable — source text kept.");
   }

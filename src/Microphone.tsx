@@ -58,7 +58,7 @@ export function Microphone({t, page, open, format, commands}: {
   }));
   const [devices, setDevices] = useState<string[]>([]);
   const [listingFailed, setListingFailed] = useState(false);
-  const [device, setDevice] = useState("");
+  const [device, setDevice] = useState(()=>localStorage.getItem("profile.device") || "");
   const [models, setModels] = useState<string[]>([]);
   const [model, setModel] = useState(()=>localStorage.getItem("profile.path") || localStorage.getItem("profile.model") || "");
   const [queued,setQueued]=useState("");
@@ -66,8 +66,13 @@ export function Microphone({t, page, open, format, commands}: {
     if (!isTauri()) return;
     void invoke("set_retention",{minutes:retention(localStorage.getItem("profile.idle"))}).catch(console.error);
     const apply=()=>setQueued(localStorage.getItem("profile.path") || "");
+    const applyDevice=()=>setDevice(localStorage.getItem("profile.device") || "");
     window.addEventListener("lite-ready",apply);
-    return ()=>window.removeEventListener("lite-ready",apply);
+    window.addEventListener("profile-device",applyDevice);
+    return ()=>{
+      window.removeEventListener("lite-ready",apply);
+      window.removeEventListener("profile-device",applyDevice);
+    };
   },[]);
   useEffect(()=>{
     if (queued && snapshot.phase==="off") {
@@ -153,7 +158,11 @@ export function Microphone({t, page, open, format, commands}: {
       </select>
     </label>
     <label>{t("Устройство ввода", "Input device")}
-      <select value={device} disabled={busy || !desktop} onChange={event => setDevice(event.target.value)}>
+      <select value={device} disabled={busy || !desktop} onChange={event => {
+        const next = event.target.value;
+        try { localStorage.setItem("profile.device", next); } catch { /* keep session only */ }
+        setDevice(next);
+      }}>
         <option value="">{t("По умолчанию в Windows", "Windows default")}</option>
         {device && !devices.includes(device) && <option value={device}>{device} · {t("Недоступен", "Unavailable")}</option>}
         {devices.map((name, i) => <option key={i}>{name}</option>)}

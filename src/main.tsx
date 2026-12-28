@@ -12,6 +12,8 @@ import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscri
 import { CommandSettings, readCommandPreferences, saveCommandPreferences } from "./CommandSettings";
 import { applyVoiceCommands, type VoiceCommand } from "./commands";
 import { TranslationSettings } from "./TranslationSettings";
+import { SetupWizard } from "./SetupWizard";
+import { readCompletion, saveCompletion, completionFromStore, onboardingRecord, reconcileCompletion, type Completion } from "./onboarding";
 import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
 import "./style.css";
@@ -90,6 +92,28 @@ function App() {
   }
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState<Page>("home");
+  const [wizard, setWizard] = useState(() => {
+    try { return !readCompletion(localStorage).done; }
+    catch { return true; }
+  });
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    void invoke<unknown>("onboarding_state").then(raw => {
+      if (!active) return;
+      let local: Completion = { done: false, profile: null, language: null };
+      try { local = readCompletion(localStorage); } catch { /* storage unavailable */ }
+      const merged = reconcileCompletion(local, completionFromStore(raw));
+      if (merged.saveLocal) {
+        try { saveCompletion(localStorage, merged.completion); } catch { /* keep the SQLite record */ }
+      }
+      if (merged.saveRemote) {
+        void invoke("set_onboarding", { onboarding: onboardingRecord(merged.completion) }).catch(() => {});
+      }
+      if (merged.completion.done) setWizard(false);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const language = locale(prefs.language, navigator.language);
   const t = (ru: string, en: string) => language === "ru" ? ru : en;
   const title = (id: Page) => pages[id][language === "ru" ? 0 : 1];
@@ -121,12 +145,13 @@ function App() {
       <Microphone t={t} page={page} open={() => setPage("dictation")}
         format={text => formatTranscript(text, transcript.mode, transcript.dictionary)}
         commands={text => applyVoiceCommands(text, voiceCommands)}/>
-      {page === "home" ? <>
+      {wizard && page === "home" ? <SetupWizard t={t} onDone={() => setWizard(false)}/> : page === "home" ? <>
         <div className="hero">
           <Wave/>
           <h2>{t("Локальная диктовка", "Local dictation")}</h2>
           <p>{t("Выберите микрофон и папку модели Vosk.", "Select a microphone and Vosk model folder.")}</p>
           <button onClick={() => setPage("dictation")}><Icon name="mic"/>{t("Настроить диктовку", "Set up dictation")}</button>
+          <button onClick={() => setWizard(true)}><Icon name="arrow"/>{t("Мастер первого запуска", "First-run setup")}</button>
         </div>
         <h3>{t("Состояние", "Status")}</h3>
         <div className="grid">

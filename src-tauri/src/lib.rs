@@ -1,5 +1,20 @@
 use rusqlite::{params, Connection, Result};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
+
+/// First-run wizard state persisted across launches.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Onboarding {
+    pub done: bool,
+    pub profile: String,
+    pub language: String,
+}
+
+impl Default for Onboarding {
+    fn default() -> Self {
+        Self { done: false, profile: String::new(), language: String::new() }
+    }
+}
 
 pub struct Preferences(Connection);
 
@@ -19,9 +34,38 @@ impl Preferences {
                 worker TEXT NOT NULL DEFAULT '',
                 models TEXT NOT NULL DEFAULT ''
             );
-            INSERT OR IGNORE INTO translation(id) VALUES(1);",
+            INSERT OR IGNORE INTO translation(id) VALUES(1);
+            CREATE TABLE IF NOT EXISTS onboarding (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                done INTEGER NOT NULL DEFAULT 0,
+                profile TEXT NOT NULL DEFAULT '',
+                language TEXT NOT NULL DEFAULT ''
+            );
+            INSERT OR IGNORE INTO onboarding(id) VALUES(1);",
         )?;
         Ok(Self(db))
+    }
+
+    pub fn onboarding(&self) -> Result<Onboarding> {
+        self.0.query_row(
+            "SELECT done, profile, language FROM onboarding WHERE id = 1",
+            [],
+            |row| {
+                Ok(Onboarding {
+                    done: row.get::<_, i64>(0)? != 0,
+                    profile: row.get(1)?,
+                    language: row.get(2)?,
+                })
+            },
+        )
+    }
+
+    pub fn set_onboarding(&self, state: &Onboarding) -> Result<()> {
+        self.0.execute(
+            "UPDATE onboarding SET done = ?1, profile = ?2, language = ?3 WHERE id = 1",
+            params![state.done, state.profile, state.language],
+        )?;
+        Ok(())
     }
 
     pub fn start_hidden(&self) -> Result<bool> {

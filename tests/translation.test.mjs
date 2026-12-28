@@ -47,7 +47,8 @@ test("every non-translated status keeps the source and explains why", () => {
   assert.equal(translationNotice({status:"translated", translated:true}, t), "");
   for (const status of [
     "disabled", "same-language", "unknown-language", "unknown-layout", "expired",
-    "missing", "invalid", "unsupported", "too_long", "incomplete", "bad_request", "unavailable"
+    "missing", "invalid", "unsupported", "too_long", "incomplete", "bad_request", "unavailable",
+    "external_config", "external_network", "external_auth", "external_http", "external_response"
   ]) {
     const message = translationNotice({status, translated:false}, t);
     assert.match(message, /исходный текст|оставлен|не нужен/, status);
@@ -55,4 +56,7 @@ test("every non-translated status keeps the source and explains why", () => {
   assert.match(translationNotice({status:"missing"}, t), /Модель перевода не установлена/);
   assert.match(translationNotice({status:"invalid"}, t), /повреждён/);
   assert.match(translationNotice({status:"unavailable"}, t), /Переводчик недоступен/);
+  assert.match(translationNotice({status:"external_network"}, t), /Внешний API недоступен/);
+  assert.match(translationNotice({status:"external_auth"}, t), /отклонил ключ/);
+  assert.match(translationNotice({status:"external_config"}, t), /Проверьте адрес и модель/);
 });

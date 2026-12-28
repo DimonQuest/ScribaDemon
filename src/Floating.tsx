@@ -6,11 +6,11 @@ import type {Capture} from "./recording";
 import {directionLabel} from "./translation";
 import "./floating.css";
 
-type Status = {snapshot: Capture; mode: Mode; ru: boolean};
+type Status = {snapshot: Capture; mode: Mode; ru: boolean; usage?: string};
 const bus = "scriba-overlay";
 type Translate = (ru:string,en:string)=>string;
-export function OverlayControl({t,visible,snapshot,action}:{
-  t:Translate; visible:boolean; snapshot:Capture; action:(command:"toggle"|"cancel")=>void
+export function OverlayControl({t,visible,snapshot,usage,action}:{
+  t:Translate; visible:boolean; snapshot:Capture; usage?: string; action:(command:"toggle"|"cancel")=>void
 }){
   const [mode,setMode]=useState<Mode>(() => {
     const saved=localStorage.getItem("overlay");
@@ -20,7 +20,7 @@ export function OverlayControl({t,visible,snapshot,action}:{
   const previous=useRef(snapshot.phase);
   const channel=useRef<BroadcastChannel|null>(null);
   const ru=t("ru","en")==="ru";
-  const send=()=>channel.current?.postMessage({snapshot,mode,ru});
+  const send=()=>channel.current?.postMessage({snapshot,mode,ru,usage});
   const callbacks=useRef({action,send});
   callbacks.current={action,send};
   useEffect(()=>{
@@ -49,7 +49,7 @@ export function OverlayControl({t,visible,snapshot,action}:{
     tone.connect(gain).connect(ctx.destination);
     tone.onended=()=>void ctx.close();
     tone.start(); tone.stop(ctx.currentTime+.15);
-  },[snapshot.phase,snapshot.level,snapshot.text,snapshot.preview,snapshot.error,ru,mode]);
+  },[snapshot.phase,snapshot.level,snapshot.text,snapshot.preview,snapshot.error,ru,mode,usage]);
   if(!visible) return null;
   return <details>
     <summary>{t("Плавающее окно и сигналы","Floating window and cues")}</summary>
@@ -79,7 +79,7 @@ export function Floating(){
     c.postMessage("ready");
     return ()=>c.close();
   },[]);
-  const {snapshot,mode,ru}=state;
+  const {snapshot,mode,ru,usage}=state;
   const {phase,text,preview,error,level,translation}=snapshot;
   const view=overlayView(mode,dismissed ? {phase:"off",level:0} : snapshot);
   const t:Translate=(r,e)=>ru?r:e;
@@ -101,14 +101,15 @@ export function Floating(){
   },[phase]);
   const send=(cmd:string)=>channel.current?.postMessage(cmd);
   if(view==="hidden") return null;
-  if(view==="button") return <button className="float-mic" aria-label={t("Начать диктовку","Start dictation")} onClick={()=>send("toggle")}><Icon name="mic"/></button>;
-  return <div className="float-panel">
+  if(view==="button") return <button className="float-mic" title={usage || undefined} aria-label={t("Начать диктовку","Start dictation") + (usage ? `. ${usage}` : "")} onClick={()=>send("toggle")}><Icon name="mic"/></button>;
+  return <div className="float-panel" title={usage || undefined}>
     <div>
       {phase==="recording" && <button onClick={()=>send("toggle")}>{t("Стоп","Stop")}</button>}
       <strong>{phase==="processing" ? t("Обработка…","Processing…") :
         phase==="opening" ? t("Запуск…","Starting…") : phase==="off" ?
         (error ? t("Ошибка записи","Capture error") : t("Текст","Transcript")) :
         Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")}</strong>
+      {usage && <small className="float-api" title={usage} aria-label={usage}>API</small>}
       <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
     </div>
     {text || preview || error ? <div className="float-text">{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text || preview}

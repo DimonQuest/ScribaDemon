@@ -11,21 +11,28 @@ import { Shortcuts } from "./ShortcutsPanel";
 import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
 import { directionLabel, translationNotice } from "./translation";
 import type { TranslationResult } from "./translation";
+import { failureMessage, indicatorText, type ExternalState } from "./external";
 
 type Translate = (ru: string, en: string) => string;
 
-export function Microphone({t, page, open, format, commands}: {
+export function Microphone({t, page, open, format, commands, dictionary, external}: {
   t: Translate;
   page: string;
   open: () => void;
   format: (text: string) => string;
   commands: (text: string) => { text: string; cancel?: boolean };
+  dictionary: (text: string) => string;
+  external: ExternalState;
 }) {
   const held = useRef(false);
   const formatter = useRef(format);
   formatter.current = format;
   const commander = useRef(commands);
   commander.current = commands;
+  const dictionaryRules = useRef(dictionary);
+  dictionaryRules.current = dictionary;
+  const externalState = useRef(external);
+  externalState.current = external;
   const [unsent, setUnsent] = useState(new Map<number,string>());
   function dismiss(id:number) {
     setUnsent(previous => {
@@ -43,6 +50,14 @@ export function Microphone({t, page, open, format, commands}: {
     preview: id => invoke("capture_preview", {id}),
     cancel: id => invoke("cancel_capture", {id}),
     format: text => formatter.current(text),
+    dictionary: text => dictionaryRules.current(text),
+    // Read the current provider on every dictation so saving the settings
+    // takes effect without restarting the app or recreating the recorder.
+    get enhance() {
+      return externalState.current.enhance.external
+        ? (text: string) => invoke<string>("enhance_text", { text })
+        : undefined;
+    },
     commands: text => commander.current(text),
     translate: (session, text) => invoke<TranslationResult>("translate_text", {session, text}),
     deliver: (id, text, confirm) => invoke("deliver_capture", {id,text,confirm}),
@@ -130,7 +145,9 @@ export function Microphone({t, page, open, format, commands}: {
     open();
     void recorder.start(device || null, model.trim(), place);
   }
-  const shortcuts = <><OverlayControl t={t} visible={visible} snapshot={text === undefined ? snapshot : {...snapshot, text: (snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
+  const usage = indicatorText(external, t);
+  const speechExternal = external.speech.external;
+  const shortcuts = <><OverlayControl t={t} visible={visible} usage={usage} snapshot={text === undefined ? snapshot : {...snapshot, text: (snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
   const placePanel = <PlaceDrafts t={t} snapshot={snapshot} busy={busy}
     visible={page === "home" || page === "dictation" || page === "mic"}
     canContinue={Boolean(model.trim())} onContinue={continueDraft}/>;
@@ -148,6 +165,7 @@ export function Microphone({t, page, open, format, commands}: {
     limit: t("Превышено 30 минут. Запись сброшена.", "30-minute limit exceeded. Recording discarded.")
   };
   return <>{shortcuts}{placePanel}<section className="capture">
+    {usage && <p className="external-usage" role="status">{usage}</p>}
     <label>{t("Подавлять тихий шум в паузах", "Reduce low noise in pauses")}
       <input type="checkbox" defaultChecked={audio.current.suppress} disabled={busy} onChange={e => {audio.current.suppress=e.target.checked;}} />
     </label>
@@ -182,6 +200,10 @@ export function Microphone({t, page, open, format, commands}: {
         }}/>
       <datalist id="models">{models.map(path => <option key={path} value={path}/>)}</datalist>
     </label>
+    {speechExternal && <small>{t(
+      "Распознавание идёт через внешний API; выбранная папка модели задаёт язык речи для перевода и локально не загружается.",
+      "Speech recognition uses the external API; the selected model folder only supplies the speech language for translation and is not loaded locally."
+    )}</small>}
     <small>{t("Аудио не сохраняется. Остановите запись в течение 30 минут. При выходе из раздела запись отменяется.",
       "Audio stays in memory. Stop within 30 minutes. Leaving this section cancels recording.")}</small>
     <div className="meter">
@@ -196,14 +218,17 @@ export function Microphone({t, page, open, format, commands}: {
       {busy ? <>
         {phase === "recording" && <button className="primary" onClick={() => recorder.stop()}>{t("Остановить и распознать", "Stop and transcribe")}</button>}
         <button disabled={snapshot.delivering} onClick={() => recorder.cancel()}>{phase === "testing" ? t("Завершить проверку","End test") : t("Отменить","Cancel")}</button>
-      </> : <button className="primary" disabled={!desktop || !model.trim()} onClick={() => recorder.start(device || null, model.trim())}>
+      </> : <button className="primary" disabled={!desktop || (!speechExternal && !model.trim())} onClick={() => recorder.start(device || null, model.trim())}>
         {t("Начать диктовку", "Start dictation")}</button>}
     </div>
     {!desktop && <small>{t("Запись доступна в приложении Windows.", "Recording requires the Windows application.")}</small>}
-    {error && <p role="alert">{errors[error] || deviceHelp}</p>}
+    {error && <p role="alert">{errors[error] || failureMessage(error, t) || deviceHelp}</p>}
     {preview && phase === "recording" && <div className="transcript">{preview}</div>}
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
       <div className="transcript">{(snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}</div>
+      {snapshot.enhancement && <small className="translation-notice" role="alert">
+        {failureMessage(snapshot.enhancement, t) ?? t("Не удалось улучшить текст — оставлен исходный.", "Text enhancement failed — source text kept.")}
+      </small>}
       {snapshot.translation && <>
         <small className="translation-direction">{directionLabel(snapshot.translation, t)}</small>
         {translationNotice(snapshot.translation, t) && <small className="translation-notice">

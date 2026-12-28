@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod draft_commands;
+mod external_commands;
 mod history_commands;
 mod microphone;
 mod profiles;
@@ -104,7 +105,11 @@ fn main() {
             update_commands::set_update_checks,
             update_commands::update_check,
             update_commands::open_update_page,
-            update_commands::install_update
+            update_commands::install_update,
+            external_commands::external_state,
+            external_commands::set_external_settings,
+            external_commands::external_probe,
+            external_commands::enhance_text
         ])
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;

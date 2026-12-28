@@ -3,6 +3,7 @@
 //! paths, and the cached Python worker process.
 
 use scribademon::{
+    external,
     translation::{self, Language, Plan, Settings, Translator, TranslatorConfig},
     Preferences,
 };
@@ -126,6 +127,8 @@ pub struct SettingsView {
     available: bool,
     reason: Option<&'static str>,
     status: &'static str,
+    /// True when translation is sent to the configured external service.
+    external: bool,
     #[serde(flatten)]
     route: LanguageRoute,
 }
@@ -135,6 +138,7 @@ pub struct TranslationResult {
     text: String,
     status: &'static str,
     translated: bool,
+    external: bool,
     #[serde(flatten)]
     route: LanguageRoute,
 }
@@ -169,11 +173,13 @@ pub fn translation_state(
     prefs: State<'_, Mutex<Preferences>>,
     model: Option<String>,
 ) -> Result<SettingsView, &'static str> {
-    let settings = prefs
-        .lock()
-        .map_err(|_| "busy")?
-        .translation_settings()
-        .map_err(|_| "disk")?;
+    let (settings, external_translation) = {
+        let guard = prefs.lock().map_err(|_| "busy")?;
+        (
+            guard.translation_settings().map_err(|_| "disk")?,
+            guard.external_enabled("translation").map_err(|_| "disk")?,
+        )
+    };
     let resolved = resolve(&settings);
     let speech = model
         .as_deref()
@@ -181,8 +187,10 @@ pub fn translation_state(
         .and_then(translation::model_language);
     let layout = foreground_language();
     let plan = translation::plan(settings.enabled, speech, layout);
+    // A chosen external provider is ready without the local worker, so the
+    // local discovery result must not mark the translation unavailable.
     let status = match plan {
-        Plan::Translate { .. } if !resolved.available() => "unavailable",
+        Plan::Translate { .. } if !external_translation && !resolved.available() => "unavailable",
         other => other.status(),
     };
     Ok(SettingsView {
@@ -195,6 +203,7 @@ pub fn translation_state(
         available: resolved.available(),
         reason: resolved.reason,
         status,
+        external: external_translation,
         route: LanguageRoute::new(speech, layout, target_of(plan)),
     })
 }
@@ -215,34 +224,61 @@ fn translate_blocking(
             text: text.to_owned(),
             status: "expired",
             translated: false,
+            external: false,
             route: LanguageRoute::new(None, None, None),
         });
     };
-    let settings = {
+    let (settings, provider) = {
         let prefs = app.state::<Mutex<Preferences>>();
         let guard = prefs.lock().map_err(|_| "busy")?;
-        guard.translation_settings().map_err(|_| "disk")?
+        let settings = guard.translation_settings().map_err(|_| "disk")?;
+        // Only an explicitly chosen external provider needs its key
+        // decrypted; a local run must not depend on that secret.
+        let provider = if guard.external_enabled("translation").map_err(|_| "disk")? {
+            Some(guard.external_endpoint("translation").map_err(|_| "disk")?)
+        } else {
+            None
+        };
+        (settings, provider)
     };
     let plan = translation::plan(settings.enabled, context.speech, context.layout);
     let mut worker = state.worker.lock().map_err(|_| "busy")?;
     let outcome = match plan {
-        Plan::Translate { .. } => {
-            let resolved = resolve(&settings);
-            if resolved.available() {
-                let config = resolved.config(WORKER_TIMEOUT);
-                if worker
-                    .as_ref()
-                    .is_none_or(|cached| cached.config != config)
-                {
-                    *worker = Some(Cached {
-                        translator: Translator::new(config.clone()),
-                        config,
-                    });
+        Plan::Translate { source, target } => {
+            if let Some(endpoint) = provider.as_ref() {
+                // The provider choice is exclusive: an external translation
+                // never falls back to the local worker, and a local one never
+                // reaches out.
+                let prompt = format!(
+                    "Translate from {} to {}. Reply with the translation only.",
+                    source.code(),
+                    target.code()
+                );
+                let (text, status, translated) =
+                    external::text_answer(external::text_call(endpoint, &prompt, text, &external::Http), text);
+                translation::Answer {
+                    text,
+                    status,
+                    translated,
                 }
-                let translator = worker.as_mut().map(|cached| &mut cached.translator);
-                translation::apply(plan, text, translator)
             } else {
-                translation::apply(plan, text, None)
+                let resolved = resolve(&settings);
+                if resolved.available() {
+                    let config = resolved.config(WORKER_TIMEOUT);
+                    if worker
+                        .as_ref()
+                        .is_none_or(|cached| cached.config != config)
+                    {
+                        *worker = Some(Cached {
+                            translator: Translator::new(config.clone()),
+                            config,
+                        });
+                    }
+                    let translator = worker.as_mut().map(|cached| &mut cached.translator);
+                    translation::apply(plan, text, translator)
+                } else {
+                    translation::apply(plan, text, None)
+                }
             }
         }
         _ => translation::apply(plan, text, None),
@@ -252,6 +288,7 @@ fn translate_blocking(
         text: outcome.text,
         status: outcome.status,
         translated: outcome.translated,
+        external: provider.is_some(),
         route: LanguageRoute::new(context.speech, context.layout, target_of(plan)),
     })
 }

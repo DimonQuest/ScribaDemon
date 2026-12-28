@@ -247,3 +247,113 @@ test("cancelling during translation prevents a late translated delivery", async 
   assert.equal(recorder.state().text, undefined);
   assert.equal(recorder.state().rendered, undefined);
 });
+
+test("external enhancement replaces local formatting and receives dictionary-applied text", async () => {
+  const enhanced = [];
+  const deliveries = [];
+  const recorder = recording({
+    start: async () => 80,
+    stop: async () => "привет мир",
+    dictionary: text => text.replace("мир", "Мир"),
+    format: () => { throw new Error("local formatting must not run for an external provider"); },
+    enhance: async text => {
+      enhanced.push(text);
+      return "Привет, мир!";
+    },
+    deliver: async (id, text) => {
+      deliveries.push(text);
+      return "inserted";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.deepEqual(enhanced, ["привет Мир"]);
+  assert.deepEqual(deliveries, ["Привет, мир!"]);
+  assert.equal(recorder.state().rendered, "Привет, мир!");
+  assert.equal(recorder.state().enhancement, undefined);
+});
+
+test("a failed external enhancement keeps the source text and reports the fixed code", async () => {
+  const deliveries = [];
+  const recorder = recording({
+    start: async () => 81,
+    stop: async () => "исходная фраза",
+    dictionary: text => text + "!",
+    format: () => { throw new Error("local formatting must not run for an external provider"); },
+    enhance: async () => { throw "external_network"; },
+    deliver: async (id, text) => {
+      deliveries.push(text);
+      return "manual";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.deepEqual(deliveries, ["исходная фраза!"]);
+  assert.equal(recorder.state().rendered, "исходная фраза!");
+  assert.equal(recorder.state().enhancement, "external_network");
+  assert.equal(recorder.state().text, "исходная фраза");
+});
+
+test("a local dictionary failure never calls external enhancement", async () => {
+  let enhanced = 0;
+  let deliveries = 0;
+  const recorder = recording({
+    start: async () => 82,
+    stop: async () => "source",
+    dictionary: () => { throw "dictionary"; },
+    enhance: async () => {
+      enhanced++;
+      return "should not happen";
+    },
+    deliver: async () => {
+      deliveries++;
+      return "inserted";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.equal(enhanced, 0);
+  assert.equal(deliveries, 0);
+  assert.equal(recorder.state().receipt, "unknown");
+  assert.equal(recorder.state().rendered, "source");
+});
+
+test("local enhancement keeps using the local formatter without an external call", async () => {
+  const deliveries = [];
+  const recorder = recording({
+    start: async () => 83,
+    stop: async () => "local text",
+    dictionary: () => { throw new Error("dictionary helper is only used by the external path"); },
+    format: text => text.toUpperCase(),
+    deliver: async (id, text) => {
+      deliveries.push(text);
+      return "inserted";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.deepEqual(deliveries, ["LOCAL TEXT"]);
+  assert.equal(recorder.state().enhancement, undefined);
+});
+
+test("translation still runs after a successful external enhancement", async () => {
+  const deliveries = [];
+  const recorder = recording({
+    start: async () => 84,
+    stop: async () => "привет",
+    enhance: async () => "Привет!",
+    translate: async (_session, text) => {
+      assert.equal(text, "Привет!");
+      return { text: "Hello!", translated: true, status: "translated" };
+    },
+    deliver: async (id, text) => {
+      deliveries.push(text);
+      return "inserted";
+    }
+  });
+  await recorder.start(null, "russian");
+  await recorder.stop();
+  assert.deepEqual(deliveries, ["Hello!"]);
+  assert.equal(recorder.state().rendered, "Hello!");
+  assert.equal(recorder.state().translation.status, "translated");
+});

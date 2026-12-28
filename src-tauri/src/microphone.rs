@@ -157,6 +157,7 @@ fn capture(
     cache: &mut crate::profiles::Cache,
     device: Option<String>,
     model: Option<PathBuf>,
+    provider: Option<scribademon::external::Endpoint>,
     (suppress, pause): (bool, Option<u8>),
     level: Arc<AtomicU8>,
     end: mpsc::Sender<Finish>,
@@ -171,7 +172,7 @@ fn capture(
         Input::new(
             config.sample_rate.0,
             config.channels as usize,
-            model.is_some(),
+            model.is_some() || provider.is_some(),
         )
         .processing(suppress, pause),
     ));
@@ -219,7 +220,11 @@ fn capture(
     stream.play().map_err(|_| "device")?;
     opened.send(()).map_err(|_| "expired")?;
     let loading = Instant::now();
-    let mut engine = if let Some(path) = model.as_ref() {
+    // With an external speech provider the local engine is not touched at
+    // all: the Vosk model and runtime remain optional.
+    let mut engine = if provider.is_some() {
+        None
+    } else if let Some(path) = model.as_ref() {
         if cache.as_ref().map(|(key, _)| key) != Some(path) {
             let loaded = Vosk::open(&runtime()?, path).map_err(|err| match err {
                 SpeechError::EngineUnavailable => "runtime",
@@ -270,7 +275,27 @@ fn capture(
                 .map_err(|_| "device")?
                 .into_inner()
                 .map_err(|_| "device")?;
-            let text = if suppress {
+            let text = if let Some(endpoint) = provider.as_ref() {
+                // External recognition replaces the local engine outright: a
+                // local failure can never trigger this path and this path
+                // never falls back to the local engine.
+                use scribademon::external::{speech_call, wav_pcm16, Failure, Http};
+                if suppress {
+                    input.finish();
+                }
+                let language = model
+                    .as_deref()
+                    .and_then(scribademon::translation::model_language)
+                    .map(scribademon::translation::Language::code);
+                let wav = wav_pcm16(&input.samples(), 16_000);
+                match speech_call(endpoint, &wav, language, &Http) {
+                    Ok(text) => text,
+                    // `Local` cannot happen for a chosen provider; treat it as
+                    // a recognition failure rather than touching the network.
+                    Err(Failure::Local) => return Err("recognition"),
+                    Err(failure) => return Err(failure.code()),
+                }
+            } else if suppress {
                 // The filter uses the complete recording to preserve quieter
                 // syllables immediately before and after a louder frame.
                 drop(decoder);
@@ -289,12 +314,26 @@ fn capture(
             } else {
                 String::new()
             };
-            if model.is_some() {
+            if model.is_some() || provider.is_some() {
                 let latency = started.elapsed();
                 crate::diagnostics::measured(input.samples().len(), compute + latency, latency);
             }
             Ok(Some(text))
         }
+    }
+}
+
+/// The provider choice is exclusive, and a microphone test (`dictation ==
+/// false`) never uses an external service even when one is configured.
+fn speech_provider(
+    dictation: bool,
+    external: bool,
+    endpoint: Option<scribademon::external::Endpoint>,
+) -> Option<scribademon::external::Endpoint> {
+    if dictation && external {
+        endpoint
+    } else {
+        None
     }
 }
 
@@ -305,6 +344,7 @@ pub fn start_capture(
     drafts: State<'_, crate::draft_commands::Drafts>,
     session_drafts: State<'_, crate::draft_commands::SessionDrafts>,
     history: State<'_, crate::history_commands::History>,
+    prefs: State<'_, Mutex<scribademon::Preferences>>,
     device: Option<String>,
     model: Option<String>,
     suppress: Option<bool>,
@@ -316,21 +356,39 @@ pub fn start_capture(
     if guard.is_some() {
         return Err("busy");
     }
+    // The provider choice is exclusive: an external speech service replaces
+    // the local Vosk model instead of running next to it.
     let model = model.map(PathBuf::from);
-    if let Some(path) = model.as_ref() {
-        if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
-            if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
-            || !path.is_absolute()
-            || !path.join("am/final.mdl").is_file()
-            || !path.join("conf/model.conf").is_file()
-        {
-            return Err("model");
-        }
-        if !runtime()?.join("libvosk.dll").is_file() {
-            return Err("runtime");
+    // `model: None` is the microphone test (level only); a dictation always
+    // carries a model argument, possibly an empty string for external speech.
+    let dictation = model.is_some();
+    let (speech_external, speech_endpoint) = {
+        let guard = prefs.lock().map_err(|_| "device")?;
+        let enabled = guard.external_enabled("speech").map_err(|_| "device")?;
+        let endpoint = if enabled {
+            Some(guard.external_endpoint("speech").map_err(|_| "device")?)
+        } else {
+            None
+        };
+        (enabled, endpoint)
+    };
+    let provider = speech_provider(dictation, speech_external, speech_endpoint);
+    if provider.is_none() {
+        if let Some(path) = model.as_ref() {
+            if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+                if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
+                || !path.is_absolute()
+                || !path.join("am/final.mdl").is_file()
+                || !path.join("conf/model.conf").is_file()
+            {
+                return Err("model");
+            }
+            if !runtime()?.join("libvosk.dll").is_file() {
+                return Err("runtime");
+            }
         }
     }
-    let anchor = if model.is_some() {
+    let anchor = if dictation {
         crate::delivery::Anchor::begin()
     } else {
         None
@@ -389,6 +447,7 @@ pub fn start_capture(
                 cache,
                 device,
                 model,
+                provider,
                 (suppress.unwrap_or(false), pause),
                 meter,
                 failures,
@@ -583,4 +642,27 @@ pub async fn stop_capture(
     })
     .await
     .map_err(|_| "recognition")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scribademon::external::Endpoint;
+
+    #[test]
+    fn microphone_test_and_local_choice_never_select_external_speech() {
+        let endpoint = Endpoint {
+            external: true,
+            base_url: "http://127.0.0.1:1234/v1".to_owned(),
+            model: "whisper-1".to_owned(),
+            key: "sk-secret".to_owned(),
+        };
+        assert_eq!(speech_provider(true, false, None), None);
+        // Level testing (`model: None` in start_capture) must stay local.
+        assert_eq!(speech_provider(false, true, Some(endpoint.clone())), None);
+        let provider = speech_provider(true, true, Some(endpoint.clone())).unwrap();
+        assert_eq!(provider.model, "whisper-1");
+        assert_eq!(provider.key, "sk-secret");
+        assert_eq!(speech_provider(true, true, None), None);
+    }
 }

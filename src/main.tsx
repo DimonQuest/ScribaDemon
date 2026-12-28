@@ -16,7 +16,9 @@ import { SetupWizard } from "./SetupWizard";
 import { readCompletion, saveCompletion, completionFromStore, onboardingRecord, reconcileCompletion, type Completion } from "./onboarding";
 import { About } from "./About";
 import { useUpdates } from "./useUpdates";
-import { formatTranscript } from "./transcript";
+import { ExternalApi } from "./ExternalApi";
+import { emptyState, indicatorText, type ExternalState } from "./external";
+import { applyDictionary, formatTranscript } from "./transcript";
 import logo from "./logo.svg";
 import "./style.css";
 
@@ -117,6 +119,7 @@ function App() {
     return () => { active = false; };
   }, []);
   const [version, setVersion] = useState("0.1.0");
+  const [externalState, setExternalState] = useState<ExternalState>(emptyState);
   const language = locale(prefs.language, navigator.language);
   const t = (ru: string, en: string) => language === "ru" ? ru : en;
   const title = (id: Page) => pages[id][language === "ru" ? 0 : 1];
@@ -127,7 +130,20 @@ function App() {
   useEffect(() => {
     if (!isTauri()) return;
     invoke<string>("app_version").then(setVersion).catch(() => {});
+    let active = true;
+    const load = () => {
+      invoke<ExternalState>("external_state")
+        .then(next => { if (active) setExternalState(next); })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("external-changed", load);
+    return () => {
+      active = false;
+      window.removeEventListener("external-changed", load);
+    };
   }, []);
+  const usage = indicatorText(externalState, t);
   function update(patch: Partial<Appearance>) {
     const next = { ...prefs, ...patch };
     setPrefs(next);
@@ -148,11 +164,13 @@ function App() {
     </aside>
     <article>
       <div className="top"><h1>{title(page)}</h1>
-        <small><Icon name="privacy"/>{t("Локально", "Local only")}</small>
+        <small title={usage || undefined}><Icon name="privacy"/>{usage || t("Локально", "Local only")}</small>
       </div>
       <Microphone t={t} page={page} open={() => setPage("dictation")}
         format={text => formatTranscript(text, transcript.mode, transcript.dictionary)}
-        commands={text => applyVoiceCommands(text, voiceCommands)}/>
+        dictionary={text => applyDictionary(text, transcript.dictionary)}
+        commands={text => applyVoiceCommands(text, voiceCommands)}
+        external={externalState}/>
       {wizard && page === "home" ? <SetupWizard t={t} onDone={() => setWizard(false)}/> : page === "home" ? <>
         <div className="hero">
           <Wave/>
@@ -177,7 +195,8 @@ function App() {
             note={t("Скрывать окно при запуске","Hide the window at startup")} />
         </details>
         <footer>{t("После закрытия окна приложение остаётся в трее. Для выхода щёлкните правой кнопкой по значку и выберите «Выход».", "Closing the window keeps the app in the system tray. To quit, right-click the icon and select «Выход».")}</footer>
-      </> : page === "models" ? <Models t={t}/> : page === "translate" ? <TranslationSettings t={t}/> : page === "appearance" ? <>
+      </> : page === "models" ? <Models t={t}/> : page === "translate" ? <TranslationSettings t={t}/> :
+      page === "api" ? <ExternalApi t={t}/> : page === "appearance" ? <>
         <h3>{t("Тема","Theme")}</h3>
         <div className="themes">
           {(["system","light","graphite"] as const).map(theme => <button key={theme} aria-pressed={prefs.theme === theme}
@@ -212,7 +231,6 @@ function App() {
         <About t={t} version={version} updates={updates}/> :
         <section>
           <h2>{t("Раздел в разработке", "Under development")}</h2>
-          {page === "api" && <p>{t("Внешние сервисы отключены.", "External services are off.")}</p>}
         </section>}
     </article>
   </div>;

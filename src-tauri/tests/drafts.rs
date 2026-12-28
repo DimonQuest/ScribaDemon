@@ -1,4 +1,4 @@
-use scribademon::drafts::DraftStore;
+use scribademon::drafts::{DraftStore, MemoryDrafts};
 
 #[test]
 fn restores_edits_without_plaintext_and_ignores_stale_updates_after_deletion() {
@@ -37,4 +37,32 @@ fn enforces_retention_without_restoring_deleted_content() {
     assert!(store.list(100 + 86_400).unwrap().is_empty());
     store.set_retention(7).unwrap();
     assert!(store.list(101).unwrap().is_empty());
+}
+
+#[test]
+fn incognito_drafts_stay_in_memory_and_leave_no_plaintext_on_disk() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("drafts.sqlite");
+    let disk = DraftStore::open(&path).unwrap();
+    let mut memory = MemoryDrafts::new();
+
+    let id = memory.save(None, "incognito note", "secret-utterance").unwrap();
+    assert!(id < 0, "memory drafts must not share ids with the store");
+    memory.save(Some(id), "incognito note", "edited-secret").unwrap();
+    assert_eq!(memory.list()[0].text, "edited-secret");
+    assert!(disk.list(0).unwrap().is_empty());
+
+    let raw = std::fs::read(&path).unwrap();
+    for plaintext in ["secret-utterance", "edited-secret", "incognito note"] {
+        assert!(
+            !raw.windows(plaintext.len()).any(|w| w == plaintext.as_bytes()),
+            "plaintext found on disk: {plaintext}"
+        );
+    }
+
+    memory.delete(id).unwrap();
+    assert!(memory.list().is_empty());
+    assert!(memory.save(Some(id), "", "late text").is_err());
+    assert!(memory.save(None, "", &"x".repeat(2_000_001)).is_err());
+    assert!(memory.save(None, &"t".repeat(1025), "ok").is_err());
 }

@@ -87,9 +87,9 @@ fn chats_tabs_and_documents_get_independent_drafts_and_late_results_stay_in_thei
     let binding = store
         .bind_labeled(&alice, "Telegram.exe — Alice", 10)
         .unwrap();
-    store.save_place(&bob, "", "Bob text", 11).unwrap();
-    store.save_place(&inbox, "", "Inbox text", 11).unwrap();
-    store.save_place(&notes, "", "Notes text", 11).unwrap();
+    store.save_place(&bob, "", "Bob text", 0, 11).unwrap();
+    store.save_place(&inbox, "", "Inbox text", 0, 11).unwrap();
+    store.save_place(&notes, "", "Notes text", 0, 11).unwrap();
     store.finish(&binding, "Alice late fragment", 12).unwrap();
 
     let text = |place: &str| {
@@ -157,6 +157,40 @@ fn title_churn_keeps_one_draft_for_a_chat_tab_and_document() {
         store.place_draft(&tab_before, 14).unwrap().unwrap().text,
         "mail"
     );
+}
+
+#[test]
+fn chats_inside_a_browser_window_get_independent_places_without_a_resource() {
+    // The window title names only the site; UI Automation names the chat. A
+    // missing resource must not make both chats fall back to the same title
+    // context ("Telegram").
+    let alice = key(facts(
+        "chrome.exe",
+        "Telegram - Google Chrome",
+        chat("Alice"),
+    ));
+    let bob = key(facts("chrome.exe", "Telegram - Google Chrome", chat("Bob")));
+    assert_ne!(alice, bob);
+    // A resource still distinguishes equal chat names.
+    let first = key(facts(
+        "chrome.exe",
+        "Telegram - Google Chrome",
+        Automation::Found(Context {
+            kind: ContextKind::Chat,
+            title: "Saved Messages".into(),
+            resource: Some("chat:one".into()),
+        }),
+    ));
+    let second = key(facts(
+        "chrome.exe",
+        "Telegram - Google Chrome",
+        Automation::Found(Context {
+            kind: ContextKind::Chat,
+            title: "Saved Messages".into(),
+            resource: Some("chat:two".into()),
+        }),
+    ));
+    assert_ne!(first, second);
 }
 
 #[test]

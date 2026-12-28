@@ -105,6 +105,7 @@ output { width:4ch }
 .capture select, .capture input { max-width:100%; min-width:0 }
 .capture input { width:100%; padding:10px; font:inherit; border-radius:8px; color:inherit; cursor:text; background:var(--bg); border:1px solid var(--line) }
 .capture .actions,.capture .meter { display:flex; flex-wrap:wrap; gap:8px; margin-block:14px; align-items:center }
+.actions { display:flex; flex-wrap:wrap; gap:8px; margin-block:10px }
 .capture progress { flex:auto; min-width:100px }
 .capture button { border:1px solid var(--line) }
 .capture button.primary:enabled { color:white; background:#5940d9 }

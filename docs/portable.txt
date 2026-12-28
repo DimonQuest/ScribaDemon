@@ -1,0 +1,20 @@
+ScribaDemon — Portable (Windows 10/11 x64)
+=========================================
+
+ScribaDemon.exe можно запускать из любой папки без установки. Настройки,
+история и черновики хранятся в профиле пользователя
+(%LOCALAPPDATA%\io.github.dimonquest.scribademon), поэтому они сохраняются
+между запусками и общие с установленной версией. Модели распознавания и
+перевода в архив не входят: установите их через раздел «Модели» или
+подготовьте отдельно по документации. Обновления проверяются через GitHub
+Releases в разделе «О программе» и могут быть отключены.
+
+ScribaDemon.exe can run from any folder without installation. Settings,
+history and drafts live in the user profile
+(%LOCALAPPDATA%\io.github.dimonquest.scribademon), so they survive restarts
+and are shared with the installed version. Speech and translation models are
+not included: install them from the Models page or prepare them separately as
+documented. Updates are checked through GitHub Releases on the About page and
+can be disabled.
+
+Docs: docs/updates.md and docs/launch.md in the repository.

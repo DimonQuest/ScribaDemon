@@ -14,6 +14,8 @@ import { applyVoiceCommands, type VoiceCommand } from "./commands";
 import { TranslationSettings } from "./TranslationSettings";
 import { SetupWizard } from "./SetupWizard";
 import { readCompletion, saveCompletion, completionFromStore, onboardingRecord, reconcileCompletion, type Completion } from "./onboarding";
+import { About } from "./About";
+import { useUpdates } from "./useUpdates";
 import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
 import "./style.css";
@@ -114,12 +116,18 @@ function App() {
     }).catch(() => {});
     return () => { active = false; };
   }, []);
+  const [version, setVersion] = useState("0.1.0");
   const language = locale(prefs.language, navigator.language);
   const t = (ru: string, en: string) => language === "ru" ? ru : en;
   const title = (id: Page) => pages[id][language === "ru" ? 0 : 1];
   const unavailable = t("Настройка недоступна.", "Setting unavailable.");
+  const updates = useUpdates(t);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    invoke<string>("app_version").then(setVersion).catch(() => {});
+  }, []);
   function update(patch: Partial<Appearance>) {
     const next = { ...prefs, ...patch };
     setPrefs(next);
@@ -201,8 +209,7 @@ function App() {
         onChange={updateVoiceCommands}/> :
       page === "history" ? <History t={t}/> : page === "privacy" ? <PrivacySettings t={t}/> :
       (page === "mic" || page === "keys") ? null : page === "diagnostics" ? <Diagnostics t={t}/> : page === "about" ?
-        <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
-          <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :
+        <About t={t} version={version} updates={updates}/> :
         <section>
           <h2>{t("Раздел в разработке", "Under development")}</h2>
           {page === "api" && <p>{t("Внешние сервисы отключены.", "External services are off.")}</p>}

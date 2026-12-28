@@ -42,6 +42,23 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     if enabled { startup.enable() } else { startup.disable() }.map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn onboarding_state(store: State<'_, Store>) -> Result<scribademon::Onboarding, String> {
+    store.lock().map_err(|e| e.to_string())?.onboarding().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_onboarding(
+    store: State<'_, Store>,
+    onboarding: scribademon::Onboarding,
+) -> Result<(), String> {
+    store
+        .lock()
+        .map_err(|e| e.to_string())?
+        .set_onboarding(&onboarding)
+        .map_err(|e| e.to_string())
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -68,6 +85,7 @@ fn main() {
             profiles::set_retention,
             overlay::place_overlay,
             start_hidden, set_start_hidden, autostart, set_autostart,
+            onboarding_state, set_onboarding,
             catalog::model_status, catalog::model_action,
             microphone::microphones, microphone::local_speech_models,
             microphone::start_capture, microphone::capture_level, microphone::capture_preview,

@@ -10,6 +10,8 @@ import { Drafts } from "./Drafts";
 import { History, PrivacySettings } from "./History";
 import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscriptPreferences, type TranscriptPreferences } from "./TranscriptSettings";
 import { TranslationSettings } from "./TranslationSettings";
+import { SetupWizard } from "./SetupWizard";
+import { readCompletion } from "./onboarding";
 import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
 import "./style.css";
@@ -83,6 +85,10 @@ function App() {
   }
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState<Page>("home");
+  const [wizard, setWizard] = useState(() => {
+    try { return !readCompletion(localStorage).done; }
+    catch { return true; }
+  });
   const language = locale(prefs.language, navigator.language);
   const t = (ru: string, en: string) => language === "ru" ? ru : en;
   const title = (id: Page) => pages[id][language === "ru" ? 0 : 1];
@@ -113,12 +119,13 @@ function App() {
       </div>
       <Microphone t={t} page={page} open={() => setPage("dictation")}
         format={text => formatTranscript(text, transcript.mode, transcript.dictionary)}/>
-      {page === "home" ? <>
+      {wizard ? <SetupWizard t={t} onDone={() => setWizard(false)}/> : page === "home" ? <>
         <div className="hero">
           <Wave/>
           <h2>{t("Локальная диктовка", "Local dictation")}</h2>
           <p>{t("Выберите микрофон и папку модели Vosk.", "Select a microphone and Vosk model folder.")}</p>
           <button onClick={() => setPage("dictation")}><Icon name="mic"/>{t("Настроить диктовку", "Set up dictation")}</button>
+          <button onClick={() => setWizard(true)}><Icon name="arrow"/>{t("Мастер первого запуска", "First-run setup")}</button>
         </div>
         <h3>{t("Состояние", "Status")}</h3>
         <div className="grid">

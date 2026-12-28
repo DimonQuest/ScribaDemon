@@ -13,7 +13,7 @@ import { CommandSettings, readCommandPreferences, saveCommandPreferences } from 
 import { applyVoiceCommands, type VoiceCommand } from "./commands";
 import { TranslationSettings } from "./TranslationSettings";
 import { SetupWizard } from "./SetupWizard";
-import { readCompletion } from "./onboarding";
+import { readCompletion, saveCompletion, completionFromStore, onboardingRecord, reconcileCompletion, type Completion } from "./onboarding";
 import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
 import "./style.css";
@@ -96,6 +96,24 @@ function App() {
     try { return !readCompletion(localStorage).done; }
     catch { return true; }
   });
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    void invoke<unknown>("onboarding_state").then(raw => {
+      if (!active) return;
+      let local: Completion = { done: false, profile: null, language: null };
+      try { local = readCompletion(localStorage); } catch { /* storage unavailable */ }
+      const merged = reconcileCompletion(local, completionFromStore(raw));
+      if (merged.saveLocal) {
+        try { saveCompletion(localStorage, merged.completion); } catch { /* keep the SQLite record */ }
+      }
+      if (merged.saveRemote) {
+        void invoke("set_onboarding", { onboarding: onboardingRecord(merged.completion) }).catch(() => {});
+      }
+      if (merged.completion.done) setWizard(false);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const language = locale(prefs.language, navigator.language);
   const t = (ru: string, en: string) => language === "ru" ? ru : en;
   const title = (id: Page) => pages[id][language === "ru" ? 0 : 1];
@@ -127,7 +145,7 @@ function App() {
       <Microphone t={t} page={page} open={() => setPage("dictation")}
         format={text => formatTranscript(text, transcript.mode, transcript.dictionary)}
         commands={text => applyVoiceCommands(text, voiceCommands)}/>
-      {wizard ? <SetupWizard t={t} onDone={() => setWizard(false)}/> : page === "home" ? <>
+      {wizard && page === "home" ? <SetupWizard t={t} onDone={() => setWizard(false)}/> : page === "home" ? <>
         <div className="hero">
           <Wave/>
           <h2>{t("Локальная диктовка", "Local dictation")}</h2>

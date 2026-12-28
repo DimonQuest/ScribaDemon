@@ -2,8 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   STEPS, initialWizard, advance, gotoStep, canAdvance,
-  measure, recommendProfile, chooseProfile, applyMeasurement, selectProfile,
-  readCompletion, saveCompletion, ONBOARDING_KEY, MODELS
+  measure, recommendProfile, chooseProfile, applyMeasurement, selectProfile, setLanguage,
+  readCompletion, saveCompletion, completionFromStore, onboardingRecord, reconcileCompletion,
+  modelPathFor, languageFromModel, ONBOARDING_KEY, MODELS, LITE_RAM_BUDGET_MIB
 } from '../src/onboarding.ts';
 
 const mib = n => n * 1048576;
@@ -88,4 +89,108 @@ test("completion state persists and survives corrupt storage", () => {
   assert.deepEqual(readCompletion(storage), {done: false, profile: null, language: null});
   memory.set(ONBOARDING_KEY, JSON.stringify({done: true, profile: "whisper", language: "de"}));
   assert.deepEqual(readCompletion(storage), {done: true, profile: null, language: null});
+});
+
+test("memory decides whether the supported Lite profile is recommended", () => {
+  const atBudget = measure({mic: "recording", ram: mib(LITE_RAM_BUDGET_MIB), ms: 500, duration: 2000});
+  assert.deepEqual(recommendProfile(atBudget, "ru"),
+    {profile: "lite", model: MODELS.ru, reason: "measured"});
+
+  const overBudget = measure({mic: "recording", ram: mib(LITE_RAM_BUDGET_MIB + 1), ms: 500, duration: 2000});
+  assert.deepEqual(recommendProfile(overBudget, "ru"),
+    {profile: null, model: MODELS.ru, reason: "memory"});
+
+  // Speed without memory data is not enough to claim the profile fits.
+  const noMemory = measure({mic: "recording", ram: null, ms: 500, duration: 2000});
+  assert.equal(noMemory.state, "measured");
+  assert.deepEqual(recommendProfile(noMemory, "en"),
+    {profile: null, model: MODELS.en, reason: "memory"});
+
+  // A new over-budget measurement drops the previous automatic choice.
+  let state = applyMeasurement(initialWizard(), {mic: "recording", ram: mib(512), ms: 400, duration: 2000});
+  assert.equal(state.profile, "lite");
+  assert.equal(state.manual, false);
+  state = applyMeasurement(state, {mic: "recording", ram: mib(2048), ms: 400, duration: 2000});
+  assert.equal(state.recommended, null);
+  assert.equal(state.profile, null);
+  assert.equal(canAdvance({...state, step: 4}), false);
+});
+
+test("a manual Lite choice works without a recommendation and survives re-measurement", () => {
+  let state = applyMeasurement(initialWizard(), {mic: null, ram: null, ms: null, duration: null});
+  state = {...state, step: 4};
+  assert.equal(canAdvance(state), false);
+  state = selectProfile(state, "lite");
+  assert.deepEqual({profile: state.profile, manual: state.manual}, {profile: "lite", manual: true});
+  assert.equal(canAdvance(state), true);
+
+  // A later measurement recommends Lite, but the user's manual selection stays manual.
+  state = applyMeasurement(state, {mic: "recording", ram: mib(512), ms: 400, duration: 2000});
+  assert.equal(state.profile, "lite");
+  assert.equal(state.manual, true);
+  state = advance(state);
+  assert.equal(state.done, true);
+
+  // Accepting the recommendation explicitly is not a manual override.
+  const recommended = applyMeasurement(initialWizard(), {mic: "recording", ram: mib(512), ms: 400, duration: 2000});
+  assert.equal(selectProfile(recommended, "lite").manual, false);
+  // Unsupported profiles stay unavailable even for a manual choice.
+  assert.equal(selectProfile(recommended, "balanced").profile, "lite");
+});
+
+test("changing the speech language invalidates the old measurement", () => {
+  let state = applyMeasurement(initialWizard(), {mic: "recording", ram: mib(512), ms: 400, duration: 2000});
+  assert.equal(state.profile, "lite");
+  state = {...state, step: 1};
+  assert.equal(setLanguage(state, "ru"), state);
+  state = setLanguage(state, "en");
+  assert.equal(state.language, "en");
+  assert.equal(state.measurement, null);
+  assert.equal(state.recommended, null);
+  assert.equal(state.profile, null);
+
+  // A manual profile choice is independent of the measured language and is kept.
+  const skipped = applyMeasurement(initialWizard(), {mic: null, ram: null, ms: null, duration: null});
+  const manual = selectProfile(skipped, "lite");
+  const moved = setLanguage(manual, "en");
+  assert.equal(moved.profile, "lite");
+  assert.equal(moved.manual, true);
+  assert.equal(moved.measurement, null);
+});
+
+test("the catalog model for a language maps to a local path", () => {
+  const models = ["C:\\m\\vosk-model-small-ru-0.22", "C:\\m\\vosk-model-small-en-us-0.15"];
+  assert.equal(modelPathFor(models, "en"), models[1]);
+  assert.equal(modelPathFor(models, "ru"), models[0]);
+  assert.equal(modelPathFor([], "en"), "");
+  assert.equal(modelPathFor([], "en", "D:\\custom\\vosk-model-small-en-us-0.15"),
+    "D:\\custom\\vosk-model-small-en-us-0.15");
+  assert.equal(modelPathFor([], "ru", "D:\\custom\\vosk-model-small-en-us-0.15"), "");
+  assert.equal(languageFromModel("C:\\models\\vosk-model-small-en-us-0.15"), "en");
+  assert.equal(languageFromModel("C:\\models\\vosk-model-small-ru-0.22"), "ru");
+  assert.equal(languageFromModel(""), null);
+  assert.equal(languageFromModel(null), null);
+  assert.equal(initialWizard("en").language, "en");
+});
+
+test("completion reconciles the local mirror with the SQLite onboarding record", () => {
+  const done = {done: true, profile: "lite", language: "en"};
+  const empty = {done: false, profile: null, language: null};
+  assert.deepEqual(completionFromStore({done: true, profile: "lite", language: "en"}), done);
+  assert.deepEqual(completionFromStore({done: true, profile: "quality", language: "de"}),
+    {done: true, profile: null, language: null});
+  assert.deepEqual(completionFromStore(null), empty);
+  assert.deepEqual(onboardingRecord(done), {done: true, profile: "lite", language: "en"});
+  assert.deepEqual(onboardingRecord(empty), {done: false, profile: "", language: ""});
+
+  // A stored completion is authoritative and is mirrored into localStorage.
+  assert.deepEqual(reconcileCompletion(empty, done),
+    {completion: done, saveLocal: true, saveRemote: false});
+  assert.deepEqual(reconcileCompletion(done, done),
+    {completion: done, saveLocal: false, saveRemote: false});
+  // A completion written locally by an older build is migrated into SQLite.
+  assert.deepEqual(reconcileCompletion(done, empty),
+    {completion: done, saveLocal: false, saveRemote: true});
+  assert.deepEqual(reconcileCompletion(empty, empty),
+    {completion: empty, saveLocal: false, saveRemote: false});
 });

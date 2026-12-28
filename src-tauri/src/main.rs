@@ -10,6 +10,7 @@ mod catalog;
 mod overlay;
 mod hotkeys;
 mod translation_commands;
+mod update_commands;
 use scribademon::Preferences;
 use std::sync::Mutex;
 use tauri::{
@@ -79,7 +80,13 @@ fn main() {
             hotkeys::configure_hotkeys, hotkeys::capture_indicator,
             translation_commands::set_translation_settings,
             translation_commands::translation_state,
-            translation_commands::translate_text
+            translation_commands::translate_text,
+            update_commands::app_version,
+            update_commands::update_checks_enabled,
+            update_commands::set_update_checks,
+            update_commands::update_check,
+            update_commands::open_update_page,
+            update_commands::install_update
         ])
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;

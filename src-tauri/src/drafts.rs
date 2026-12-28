@@ -1,6 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
-use std::{path::Path, ptr, slice};
+use std::{collections::HashMap, path::Path, ptr, slice};
 use windows_sys::Win32::{
     Foundation::LocalFree,
     Security::Cryptography::{
@@ -10,7 +10,7 @@ use windows_sys::Win32::{
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-fn dpapi(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
+pub(crate) fn dpapi(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
     let data = CRYPT_INTEGER_BLOB {
         cbData: input.len().try_into().map_err(|_| "size")?,
         pbData: input.as_ptr().cast_mut(),
@@ -436,5 +436,180 @@ fn join(existing: &str, fragment: &str) -> String {
         ("", fragment) => fragment.to_string(),
         (existing, "") => existing.to_string(),
         (existing, fragment) => format!("{existing} {fragment}"),
+    }
+}
+
+/// Drafts saved while incognito is on. They live in process memory only and
+/// disappear with the process, so a crash can never expose them on disk.
+/// Ids are negative and never collide with the encrypted store.
+pub struct MemoryDrafts {
+    rows: Vec<Draft>,
+    deleted: HashMap<String, i64>,
+    next: i64,
+}
+
+impl MemoryDrafts {
+    pub fn new() -> Self {
+        Self {
+            rows: Vec::new(),
+            deleted: HashMap::new(),
+            next: -1,
+        }
+    }
+
+    fn row_index(&self, place: &str) -> Option<usize> {
+        self.rows
+            .iter()
+            .rposition(|row| row.place.as_deref() == Some(place))
+    }
+
+    fn bury(&mut self, place: &str) {
+        *self.deleted.entry(place.to_owned()).or_insert(0) += 1;
+    }
+
+    fn stamp(&self, place: &str) -> i64 {
+        self.deleted.get(place).copied().unwrap_or(0)
+    }
+
+    pub fn save(&mut self, id: Option<i64>, title: &str, text: &str) -> Result<i64> {
+        if title.len() > 1024 || text.len() > 2_000_000 {
+            return Err("size");
+        }
+        if let Some(id) = id {
+            return match self.rows.iter_mut().find(|row| row.id == id) {
+                Some(row) => {
+                    row.title = title.to_owned();
+                    row.text = text.to_owned();
+                    row.version += 1;
+                    Ok(id)
+                }
+                None => Err("expired"),
+            };
+        }
+        let id = self.next;
+        self.next -= 1;
+        self.rows.push(Draft {
+            id,
+            title: title.to_owned(),
+            text: text.to_owned(),
+            place: None,
+            version: 0,
+        });
+        Ok(id)
+    }
+
+    pub fn save_place(&mut self, place: &str, title: &str, text: &str) -> Result<i64> {
+        if place.trim().is_empty()
+            || place.len() > 512
+            || title.len() > 1024
+            || text.len() > 2_000_000
+        {
+            return Err("size");
+        }
+        match self.row_index(place) {
+            Some(index) => {
+                let row = &mut self.rows[index];
+                row.title = title.to_owned();
+                row.text = text.to_owned();
+                row.version += 1;
+                Ok(row.id)
+            }
+            None => {
+                let id = self.next;
+                self.next -= 1;
+                self.rows.push(Draft {
+                    id,
+                    title: title.to_owned(),
+                    text: text.to_owned(),
+                    place: Some(place.to_owned()),
+                    version: 0,
+                });
+                Ok(id)
+            }
+        }
+    }
+
+    pub fn place_draft(&self, place: &str) -> Option<Draft> {
+        self.row_index(place).map(|index| self.rows[index].clone())
+    }
+
+    pub fn delete_place(&mut self, place: &str) -> Result<()> {
+        self.bury(place);
+        self.rows.retain(|row| row.place.as_deref() != Some(place));
+        Ok(())
+    }
+
+    pub fn bind(&self, place: &str) -> Binding {
+        self.bind_labeled(place, "")
+    }
+
+    pub fn bind_labeled(&self, place: &str, label: &str) -> Binding {
+        let (draft, version) = self
+            .row_index(place)
+            .map(|index| (self.rows[index].id, self.rows[index].version))
+            .unwrap_or((0, 0));
+        Binding {
+            place: place.to_owned(),
+            label: label.to_owned(),
+            draft,
+            version,
+            deleted: self.stamp(place),
+            memory: true,
+        }
+    }
+
+    pub fn finish(&mut self, binding: &Binding, fragment: &str) -> Result<i64> {
+        if !binding.in_memory() {
+            return Err("store");
+        }
+        if fragment.trim().is_empty() || fragment.len() > 2_000_000 {
+            return Err("size");
+        }
+        match self.row_index(&binding.place) {
+            None if binding.draft == 0 => {
+                if self.stamp(&binding.place) != binding.deleted {
+                    return Err("deleted");
+                }
+                let id = self.next;
+                self.next -= 1;
+                self.rows.push(Draft {
+                    id,
+                    title: binding.label.clone(),
+                    text: fragment.trim().to_owned(),
+                    place: Some(binding.place.clone()),
+                    version: 0,
+                });
+                Ok(id)
+            }
+            None => Err("deleted"),
+            Some(index) => {
+                let row = &mut self.rows[index];
+                if row.id != binding.draft || row.version != binding.version {
+                    return Err("stale");
+                }
+                let merged = join(&row.text, fragment);
+                if merged == row.text {
+                    return Ok(row.id);
+                }
+                row.text = merged;
+                row.version += 1;
+                Ok(row.id)
+            }
+        }
+    }
+
+    pub fn delete(&mut self, id: i64) -> Result<()> {
+        let Some(index) = self.rows.iter().position(|row| row.id == id) else {
+            return Err("missing");
+        };
+        if let Some(place) = self.rows[index].place.clone() {
+            self.bury(&place);
+        }
+        self.rows.remove(index);
+        Ok(())
+    }
+
+    pub fn list(&self) -> Vec<Draft> {
+        self.rows.iter().rev().cloned().collect()
     }
 }

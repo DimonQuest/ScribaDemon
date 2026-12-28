@@ -111,6 +111,23 @@ test("Continue binds the new recording to the chosen place explicitly", async ()
   assert.equal(recorder.state().place, "telegram");
 });
 
+test("saved place fragments are not recorded to history or rewritten by voice commands", async () => {
+  let commands = 0;
+  const recorded = [];
+  const recorder = recording({
+    start: async () => 97,
+    stop: async () => ({ text: "черновик", place: "telegram", saved: true }),
+    commands: () => { commands++; return { text: "changed" }; },
+    record: async text => { recorded.push(text); return true; }
+  });
+  await recorder.start(null, "english");
+  await recorder.stop();
+  assert.equal(commands, 0);
+  assert.deepEqual(recorded, []);
+  assert.equal(recorder.state().text, "черновик");
+  assert.equal(recorder.state().saved, true);
+});
+
 test("saved place fragments are not formatted, translated, or delivered", async () => {
   let formatted = 0;
   let translated = 0;

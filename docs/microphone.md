@@ -6,6 +6,8 @@
 
 «Начать диктовку» включает захват. «Остановить и распознать» освобождает микрофон и запускает распознавание в отдельном потоке. Результат можно выделить и скопировать. При отмене, сворачивании приложения или переходе в другой раздел активная запись сбрасывается. После остановки отмена скрывает запоздалый результат, уже запущенное вычисление заканчивается в фоне. Аудио хранится в памяти, максимум 30 минут. При превышении лимита запись сбрасывается. Формат ввода Windows должен быть float32 или PCM16.
 
+Если во время диктовки переключиться в другое приложение, захват останавливается, а уже записанный фрагмент сохраняется в черновике исходного места ввода и не вставляется в новое поле. На страницах «Главная», «Диктовка» и «Микрофон» доступна панель черновика места с правкой, «Продолжить», «Вставить» и «Удалить»; микрофон остаётся выключенным до явного запуска. Подробности и ограничения — в [описании черновиков](drafts.md).
+
 ## Проверка на оборудовании
 
 С согласия владельца устройства проверьте поступление сигнала после явного нажатия кнопки, выключение индикатора Windows при остановке и отмене, доступность другого приложения сразу после остановки, обработку отключения USB-микрофона и запрета доступа Windows. Сравните результаты двух коротких диктовок на русском и английском с соответствующими моделями. Автотесты используют синтетические буферы и не открывают устройство.
@@ -15,6 +17,8 @@
 In Dictation or Microphone choose an input and press Test microphone to check the level. If access fails, enable desktop microphone access in Windows and refresh the list. Select the local folder containing your extracted Vosk model. The model determines the language. Place the trusted Vosk 0.3.45 x64 DLLs listed above in a vosk subfolder next to the executable. Debug builds also discover the local benchmark cache.
 
 Press Start dictation, speak, then Stop and transcribe. Select the resulting text to copy it. Audio stays in memory. Cancel, leaving this screen, minimizing or reaching the 30-minute limit discards the active recording. Cancelling during recognition suppresses the result while the computation finishes. Windows input formats supported are float32 and PCM16.
+
+Switching to another application during dictation stops the capture and saves the recorded fragment to the draft of its original input place; nothing is inserted into the new field. Home, Dictation and Microphone show the place draft panel with editing, Continue, Insert and Delete; the microphone stays off until an explicit start. See [drafts](drafts.md) for behavior and limits.
 
 ## Горячие клавиши
 

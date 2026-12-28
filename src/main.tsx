@@ -7,7 +7,10 @@ import { changeSetting } from "./settings";
 import { Diagnostics } from "./DiagnosticsPanel";
 import { Microphone } from "./Microphone";
 import { Drafts } from "./Drafts";
+import { History, PrivacySettings } from "./History";
 import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscriptPreferences, type TranscriptPreferences } from "./TranscriptSettings";
+import { CommandSettings, readCommandPreferences, saveCommandPreferences } from "./CommandSettings";
+import { applyVoiceCommands, type VoiceCommand } from "./commands";
 import { TranslationSettings } from "./TranslationSettings";
 import { formatTranscript } from "./transcript";
 import logo from "./logo.svg";
@@ -80,6 +83,11 @@ function App() {
     saveTranscriptPreferences(next);
     setTranscript(next);
   }
+  const [voiceCommands, setVoiceCommands] = useState(readCommandPreferences);
+  function updateVoiceCommands(next: VoiceCommand[]) {
+    saveCommandPreferences(next);
+    setVoiceCommands(next);
+  }
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState<Page>("home");
   const language = locale(prefs.language, navigator.language);
@@ -111,7 +119,8 @@ function App() {
         <small><Icon name="privacy"/>{t("Локально", "Local only")}</small>
       </div>
       <Microphone t={t} page={page} open={() => setPage("dictation")}
-        format={text => formatTranscript(text, transcript.mode, transcript.dictionary)}/>
+        format={text => formatTranscript(text, transcript.mode, transcript.dictionary)}
+        commands={text => applyVoiceCommands(text, voiceCommands)}/>
       {page === "home" ? <>
         <div className="hero">
           <Wave/>
@@ -163,7 +172,10 @@ function App() {
       page === "dictionary" ? <DictionarySettings t={t} rules={transcript.dictionary}
         onChange={dictionary => updateTranscript({...transcript, dictionary})}/> :
       page === "drafts" ? <Drafts t={t}/> :
-      (page === "mic" || page === "dictation" || page === "keys") ? null : page === "diagnostics" ? <Diagnostics t={t}/> : page === "about" ?
+      page === "dictation" ? <CommandSettings t={t} commands={voiceCommands}
+        onChange={updateVoiceCommands}/> :
+      page === "history" ? <History t={t}/> : page === "privacy" ? <PrivacySettings t={t}/> :
+      (page === "mic" || page === "keys") ? null : page === "diagnostics" ? <Diagnostics t={t}/> : page === "about" ?
         <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
           <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :
         <section>

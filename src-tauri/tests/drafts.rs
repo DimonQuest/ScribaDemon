@@ -1,4 +1,4 @@
-use scribademon::drafts::DraftStore;
+use scribademon::drafts::{DraftStore, MemoryDrafts};
 use std::path::PathBuf;
 
 /// Writable scratch directory for store tests. The system temporary directory
@@ -239,4 +239,95 @@ fn enforces_retention_without_restoring_deleted_content() {
     assert!(store.list(100 + 86_400).unwrap().is_empty());
     store.set_retention(7).unwrap();
     assert!(store.list(101).unwrap().is_empty());
+}
+
+#[test]
+fn incognito_drafts_stay_in_memory_and_leave_no_plaintext_on_disk() {
+    let temp = scratch();
+    let path = temp.path().join("drafts.sqlite");
+    let disk = DraftStore::open(&path).unwrap();
+    let mut memory = MemoryDrafts::new();
+
+    let id = memory.save(None, "incognito note", "secret-utterance").unwrap();
+    assert!(id < 0, "memory drafts must not share ids with the store");
+    memory.save(Some(id), "incognito note", "edited-secret").unwrap();
+    assert_eq!(memory.list()[0].text, "edited-secret");
+    assert!(disk.list(0).unwrap().is_empty());
+
+    let raw = std::fs::read(&path).unwrap();
+    for plaintext in ["secret-utterance", "edited-secret", "incognito note"] {
+        assert!(
+            !raw.windows(plaintext.len()).any(|w| w == plaintext.as_bytes()),
+            "plaintext found on disk: {plaintext}"
+        );
+    }
+
+    memory.delete(id).unwrap();
+    assert!(memory.list().is_empty());
+    assert!(memory.save(Some(id), "", "late text").is_err());
+    assert!(memory.save(None, "", &"x".repeat(2_000_001)).is_err());
+    assert!(memory.save(None, &"t".repeat(1025), "ok").is_err());
+}
+
+#[test]
+fn incognito_place_drafts_live_in_memory_with_the_same_late_result_rules() {
+    let temp = scratch();
+    let path = temp.path().join("drafts.sqlite");
+    let disk = DraftStore::open(&path).unwrap();
+    let mut memory = MemoryDrafts::new();
+
+    let id = memory
+        .save_place("telegram", "telegram.exe — Telegram", "привет")
+        .unwrap();
+    assert!(id < 0);
+    assert!(disk.place_draft("telegram", 10).unwrap().is_none());
+    assert_eq!(
+        memory.place_draft("telegram").unwrap().text,
+        "привет"
+    );
+    let binding = memory.bind("telegram");
+    assert!(binding.in_memory());
+    memory.finish(&binding, "как дела").unwrap();
+    assert_eq!(
+        memory.place_draft("telegram").unwrap().text,
+        "привет как дела"
+    );
+    assert_eq!(memory.finish(&binding, "поздно"), Err("stale"));
+
+    let current = memory.bind("telegram");
+    memory.delete_place("telegram").unwrap();
+    assert!(memory.place_draft("telegram").is_none());
+    assert_eq!(memory.finish(&current, "поздно"), Err("deleted"));
+    // A fresh binding after the deletion may create the next memory draft.
+    let fresh = memory.bind_labeled("telegram", "label");
+    assert!(memory.finish(&fresh, "новое").unwrap() < 0);
+    assert_eq!(memory.place_draft("telegram").unwrap().text, "новое");
+    // The encrypted store was never touched by the incognito session.
+    assert!(disk.list(20).unwrap().is_empty());
+}
+
+#[test]
+fn disk_and_memory_place_drafts_do_not_mix_bindings() {
+    let temp = scratch();
+    let disk = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
+    let mut memory = MemoryDrafts::new();
+    disk.save_place("telegram", "", "disk text", 10).unwrap();
+    memory
+        .save_place("telegram", "", "memory text")
+        .unwrap();
+    let disk_binding = disk.bind("telegram", 11).unwrap();
+    let memory_binding = memory.bind("telegram");
+    assert!(memory_binding.in_memory());
+    assert!(!disk_binding.in_memory());
+    assert_eq!(memory.finish(&disk_binding, "wrong store"), Err("store"));
+    assert_eq!(memory.place_draft("telegram").unwrap().text, "memory text");
+    assert!(disk.finish(&disk_binding, "disk addition", 12).unwrap() > 0);
+    assert_eq!(
+        disk.place_draft("telegram", 13).unwrap().unwrap().text,
+        "disk text disk addition"
+    );
+    assert_eq!(
+        memory.place_draft("telegram").unwrap().text,
+        "memory text"
+    );
 }

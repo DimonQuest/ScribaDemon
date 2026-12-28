@@ -303,6 +303,8 @@ pub fn start_capture(
     state: State<'_, Recorder>,
     translation: State<'_, crate::translation_commands::Translation>,
     drafts: State<'_, crate::draft_commands::Drafts>,
+    session_drafts: State<'_, crate::draft_commands::SessionDrafts>,
+    history: State<'_, crate::history_commands::History>,
     device: Option<String>,
     model: Option<String>,
     suppress: Option<bool>,
@@ -356,11 +358,18 @@ pub fn start_capture(
         if !dictation {
             return None;
         }
-        drafts
-            .lock()
-            .ok()?
-            .bind_labeled(place, &label, crate::draft_commands::now().ok()?)
-            .ok()
+        // If privacy state cannot be read, stay in memory instead of risking a
+        // disk write while incognito might be on.
+        let incognito = crate::draft_commands::incognito(&history).unwrap_or(true);
+        if incognito {
+            Some(session_drafts.lock().ok()?.bind_labeled(place, &label))
+        } else {
+            drafts
+                .lock()
+                .ok()?
+                .bind_labeled(place, &label, crate::draft_commands::now().ok()?)
+                .ok()
+        }
     });
     let speech = model
         .as_deref()
@@ -478,6 +487,23 @@ pub async fn stop_capture(
             .ok_or("expired")?;
         let anchor = session.anchor;
         let drafts = app.state::<crate::draft_commands::Drafts>();
+        let memory = app.state::<crate::draft_commands::SessionDrafts>();
+        let history = app.state::<crate::history_commands::History>();
+        // If privacy state cannot be read, stay in memory rather than risk a
+        // disk write while incognito might be on.
+        let incognito = crate::draft_commands::incognito(&history).unwrap_or(true);
+        let save_unplaced = |fragment: &str, in_memory: bool| -> Outcome<i64> {
+            if in_memory {
+                memory.lock().map_err(|_| "store")?.save(None, "", fragment)
+            } else {
+                drafts.lock().map_err(|_| "store")?.save(
+                    None,
+                    "",
+                    fragment,
+                    crate::draft_commands::now()?,
+                )
+            }
+        };
         // A changed input place (or an explicit «Continue» on a draft) finishes
         // the recorded fragment into its own draft, never into the new field.
         if let Some(binding) = &session.binding {
@@ -490,10 +516,23 @@ pub async fn stop_capture(
                         conflict: None,
                     });
                 }
-                let saved = (|| -> Outcome<i64> {
-                    let store = drafts.lock().map_err(|_| "store")?;
-                    store.finish(binding, &text, crate::draft_commands::now()?)
-                })();
+                let saved: Outcome<i64> = if binding.in_memory() {
+                    // A session started in incognito stays in memory even if
+                    // incognito was switched off before it finished.
+                    memory.lock().map_err(|_| "store")?.finish(binding, &text)
+                } else if incognito {
+                    // Incognito was enabled after the session started: the
+                    // fragment must not be written to the encrypted store.
+                    let mut store = memory.lock().map_err(|_| "store")?;
+                    let fresh = store.bind_labeled(binding.place(), binding.label());
+                    store.finish(&fresh, &text)
+                } else {
+                    drafts.lock().map_err(|_| "store")?.finish(
+                        binding,
+                        &text,
+                        crate::draft_commands::now()?,
+                    )
+                };
                 return Ok(match saved {
                     Ok(_) => End {
                         text,
@@ -504,10 +543,8 @@ pub async fn stop_capture(
                     Err(conflict) => {
                         // Edited or deleted draft: never overwrite or resurrect
                         // it. Preserve the late fragment as its own editable draft.
-                        let fallback = (|| -> Outcome<i64> {
-                            let store = drafts.lock().map_err(|_| "store")?;
-                            store.save(None, "", &text, crate::draft_commands::now()?)
-                        })();
+                        let fallback =
+                            save_unplaced(&text, binding.in_memory() || incognito);
                         End {
                             text,
                             place: Some(binding.place().to_string()),
@@ -521,10 +558,7 @@ pub async fn stop_capture(
         if session.dictation && anchor.is_none() && !text.trim().is_empty() {
             // The place could not be identified or changed without a stored
             // place key: keep the fragment as an unassigned editable draft.
-            let saved = (|| -> Outcome<i64> {
-                let store = drafts.lock().map_err(|_| "store")?;
-                store.save(None, "", &text, crate::draft_commands::now()?)
-            })();
+            let saved = save_unplaced(&text, incognito);
             if saved.is_ok() {
                 return Ok(End {
                     text,

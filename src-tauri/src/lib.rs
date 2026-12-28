@@ -66,6 +66,7 @@ impl Preferences {
 pub use scriba_speech::{SpeechEngine, SpeechError, Vosk};
 pub mod audio;
 pub mod drafts;
+pub mod history;
 pub mod models;
 pub mod place;
 pub mod gesture;

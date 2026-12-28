@@ -27,8 +27,10 @@ type StopResult = string | {
   conflict?: string;
 };
 
+type CommandOutcome = { text: string; cancel?: boolean };
 type Backend = {
   format?(text:string): string;
+  commands?(text: string): CommandOutcome;
   translate?(session:number, text:string): Promise<TranslationResult>;
   deliver?(id:number, text:string, confirm:boolean): Promise<Receipt>;
   start(device: string | null, model: string | null, place?: string | null): Promise<number>;
@@ -36,6 +38,8 @@ type Backend = {
   preview?(id: number): Promise<string>;
   stop(id: number): Promise<StopResult>;
   cancel(id: number): Promise<void>;
+  /** Persists a finished transcript (history). Never called for blank text. */
+  record?(text: string): Promise<unknown>;
 };
 
 export function recording(api: Backend, changed: (next: Capture) => void = () => {}) {
@@ -89,7 +93,9 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           const request = ++latestPreview;
           const preview = await api.preview(session).catch(() => undefined);
           if (id === session && request === latestPreview && preview !== undefined) {
-            show({...current, preview});
+            const outcome = api.commands ? api.commands(preview) : {text: preview};
+            if (outcome.cancel) return await this.cancel();
+            show({...current, preview: outcome.text});
           }
         }
       } catch (e) {
@@ -115,7 +121,7 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       try {
         const result = await api.stop(session);
         if (generation !== version) return;
-        const text = typeof result === "string" ? result : result.text;
+        let text = typeof result === "string" ? result : result.text;
         const place = typeof result === "string" ? undefined : result.place;
         const saved = typeof result === "string"
           ? false
@@ -130,6 +136,15 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
             ...(conflict !== undefined ? {conflict} : {}),
           });
         }
+        // Voice commands run first: they rewrite punctuation, lines and words and may
+        // cancel the session, so formatting, translation and delivery see clean text.
+        let clean = text;
+        if (api.commands) {
+          const outcome = api.commands(clean);
+          if (outcome.cancel) return show({phase:"off", level:0});
+          clean = outcome.text;
+        }
+        text = clean;
         if (!api.deliver || !text.trim()) return show({phase:"off", level:0, text});
         let rendered = text;
         let receipt: Receipt = "manual";
@@ -158,6 +173,8 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           phase:"off", level:0, text, rendered, session, receipt,
           ...(translation ? {translation} : {})
         });
+        // History is best effort: a failed write must not affect the finished transcript.
+        if (api.record && rendered.trim()) await api.record(rendered).catch(() => {});
       } catch (e) {
         if (generation === version) fail(e);
       }

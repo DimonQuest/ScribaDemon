@@ -14,8 +14,10 @@ export type Capture = {
   translation?: TranslationInfo;
 };
 
+type CommandOutcome = { text: string; cancel?: boolean };
 type Backend = {
   format?(text:string): string;
+  commands?(text: string): CommandOutcome;
   translate?(session:number, text:string): Promise<TranslationResult>;
   deliver?(id:number, text:string, confirm:boolean): Promise<Receipt>;
   start(device: string | null, model: string | null): Promise<number>;
@@ -78,7 +80,9 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           const request = ++latestPreview;
           const preview = await api.preview(session).catch(() => undefined);
           if (id === session && request === latestPreview && preview !== undefined) {
-            show({...current, preview});
+            const outcome = api.commands ? api.commands(preview) : {text: preview};
+            if (outcome.cancel) return await this.cancel();
+            show({...current, preview: outcome.text});
           }
         }
       } catch (e) {
@@ -102,8 +106,16 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       id = undefined;
       show({phase:"processing", level:0});
       try {
-        const text = await api.stop(session);
+        const raw = await api.stop(session);
         if (generation !== version) return;
+        // Voice commands run first: they rewrite punctuation, lines and words and may
+        // cancel the session, so formatting, translation and delivery see clean text.
+        let text = raw;
+        if (api.commands) {
+          const outcome = api.commands(raw);
+          if (outcome.cancel) return show({phase:"off", level:0});
+          text = outcome.text;
+        }
         if (!api.deliver || !text.trim()) return show({phase:"off", level:0, text});
         let rendered = text;
         let receipt: Receipt = "manual";

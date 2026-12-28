@@ -10,7 +10,7 @@ use windows_sys::Win32::{
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-fn dpapi(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
+pub(crate) fn dpapi(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
     let data = CRYPT_INTEGER_BLOB {
         cbData: input.len().try_into().map_err(|_| "size")?,
         pbData: input.as_ptr().cast_mut(),
@@ -49,7 +49,7 @@ fn dpapi(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Draft {
     pub id: i64,
     pub title: String,
@@ -166,5 +166,49 @@ impl DraftStore {
             .execute("DELETE FROM draft WHERE id = ?", [id])
             .map(|_| ())
             .map_err(|_| "store")
+    }
+}
+
+/// Drafts saved while incognito is on. They live in process memory only and
+/// disappear with the process, so a crash can never expose them on disk.
+/// Ids are negative and never collide with the encrypted store.
+pub struct MemoryDrafts {
+    rows: Vec<Draft>,
+    next: i64,
+}
+
+impl MemoryDrafts {
+    pub fn new() -> Self {
+        Self { rows: Vec::new(), next: -1 }
+    }
+
+    pub fn save(&mut self, id: Option<i64>, title: &str, text: &str) -> Result<i64> {
+        if title.len() > 1024 || text.len() > 2_000_000 {
+            return Err("size");
+        }
+        if let Some(id) = id {
+            return match self.rows.iter_mut().find(|row| row.id == id) {
+                Some(row) => {
+                    row.title = title.to_owned();
+                    row.text = text.to_owned();
+                    Ok(id)
+                }
+                None => Err("expired"),
+            };
+        }
+        let id = self.next;
+        self.next -= 1;
+        self.rows.push(Draft { id, title: title.to_owned(), text: text.to_owned() });
+        Ok(id)
+    }
+
+    pub fn delete(&mut self, id: i64) -> Result<()> {
+        let before = self.rows.len();
+        self.rows.retain(|row| row.id != id);
+        if self.rows.len() == before { Err("missing") } else { Ok(()) }
+    }
+
+    pub fn list(&self) -> Vec<Draft> {
+        self.rows.clone()
     }
 }

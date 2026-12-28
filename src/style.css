@@ -109,3 +109,8 @@ output { width:4ch }
 .capture button { border:1px solid var(--line) }
 .capture button.primary:enabled { color:white; background:#5940d9 }
 .capture .transcript { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font-size:17px }
+ul.history { display:grid; gap:8px; padding:0; margin:8px 0 0; list-style:none }
+ul.history li { display:flex; gap:12px; align-items:flex-start; justify-content:space-between;
+  border:1px solid var(--line); border-radius:10px; padding:10px 12px }
+ul.history li span { flex:1; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text }
+ul.history li button { flex:none; border:1px solid var(--line) }

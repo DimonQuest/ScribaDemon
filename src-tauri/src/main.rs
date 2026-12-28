@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod draft_commands;
+mod history_commands;
 mod microphone;
 mod profiles;
 mod delivery;
@@ -60,6 +61,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             draft_commands::list_drafts, draft_commands::save_draft,
             draft_commands::delete_draft, draft_commands::draft_retention,
+            history_commands::list_history, history_commands::add_history,
+            history_commands::clear_history, history_commands::set_history_enabled,
+            history_commands::set_incognito, history_commands::set_telemetry,
             diagnostics::diagnostics,
             profiles::set_retention,
             overlay::place_overlay,
@@ -84,6 +88,12 @@ fn main() {
             let drafts = scribademon::drafts::DraftStore::open(&path.join("drafts.sqlite"))
                 .map_err(std::io::Error::other)?;
             app.manage(draft_commands::Drafts::new(drafts));
+            app.manage(draft_commands::SessionDrafts::new(
+                scribademon::drafts::MemoryDrafts::new(),
+            ));
+            let history = scribademon::history::HistoryStore::open(&path.join("history.sqlite"))
+                .map_err(std::io::Error::other)?;
+            app.manage(history_commands::History::new(history));
 
             let open = MenuItem::with_id(app, "open", "Открыть ScribaDemon", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;

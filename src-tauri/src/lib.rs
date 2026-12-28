@@ -1,6 +1,16 @@
 use rusqlite::{params, Connection, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Seconds since the Unix epoch, shared by the persisted stores and commands.
+pub fn unix_now() -> std::result::Result<i64, &'static str> {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "clock")?
+        .as_secs();
+    seconds.try_into().map_err(|_| "clock")
+}
 
 /// First-run wizard state persisted across launches.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

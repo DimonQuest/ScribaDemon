@@ -126,7 +126,7 @@ export function History({ t }: { t: T }) {
             setSaving(entry.id);
             setFeedback("ready");
             try {
-              await invoke("save_draft", { id: null, title: "", text: entry.text });
+              await invoke("save_draft", { id: null, title: "", text: entry.text, expectedVersion: 0 });
               setFeedback("saved");
             } catch {
               setFeedback("error");
@@ -136,13 +136,16 @@ export function History({ t }: { t: T }) {
           })()}>{t("В черновик", "To draft")}</button>
         </li>)}
       </ul>
-      <div className="actions">
-        <button disabled={!desktop || entries.length === 0}
-          onClick={() => void perform(() => invoke("clear_history"))}>
-          {t("Очистить историю", "Clear history")}
-        </button>
-      </div>
     </>}
+    {desktop && <div className="actions">
+      <button onClick={() => void perform(() => invoke("clear_history"))}>
+        {t("Очистить историю", "Clear history")}
+      </button>
+      {(!privacy.historyEnabled || privacy.incognito) && <small>
+        {t("Сохранённые записи остаются на диске и могут быть удалены этой кнопкой.",
+          "Stored rows remain on disk and can still be deleted with this button.")}
+      </small>}
+    </div>}
     {feedback === "saved" && <p role="status">{t("Изменения сохранены.", "Changes saved.")}</p>}
     {feedback === "error" && <p role="alert">{t("Не удалось выполнить операцию с историей.",
       "History operation failed.")}</p>}

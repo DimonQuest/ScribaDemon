@@ -11,7 +11,7 @@ import type { Metrics } from "./diagnostics";
 
 type Translate = (ru: string, en: string) => string;
 type TranslationSettings = { enabled: boolean; python: string; worker: string; models: string };
-type TranslationState = { settings: TranslationSettings };
+type TranslationState = { settings: TranslationSettings; external?: boolean };
 
 const stepTitles: [string, string][] = [
   ["Микрофон", "Microphone"], ["Язык и модель", "Language and model"], ["Перевод", "Translation"],
@@ -34,6 +34,7 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
   const [devices, setDevices] = useState<string[]>([]);
   const [models, setModels] = useState<string[]>([]);
   const [settings, setSettings] = useState<TranslationSettings>();
+  const [translationExternal, setTranslationExternal] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -41,7 +42,9 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
   const stopTimer = useRef<number | undefined>(undefined);
 
   const recorder = useState(() => recording({
-    start: (device, model) => invoke("start_capture", { device, model, suppress: false, pause: 0 }),
+    // The wizard only measures speed and level: a test capture must not bind a
+    // place or leave a dictation draft/history row behind.
+    start: (device, model) => invoke("start_capture", { device, model, suppress: false, pause: 0, measure: true }),
     level: id => invoke("capture_level", { id }),
     cancel: id => invoke("cancel_capture", { id }),
     stop: id => invoke("stop_capture", { id })
@@ -62,7 +65,14 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
     void invoke<string[]>("local_speech_models").then(setModels).catch(() => setModels([]));
     const model = configuredModel();
     void invoke<TranslationState>("translation_state", { model })
-      .then(next => setSettings(next.settings)).catch(() => setSettings(undefined));
+      .then(next => {
+        setSettings(next.settings);
+        setTranslationExternal(next.external === true);
+      })
+      .catch(() => {
+        setSettings(undefined);
+        setTranslationExternal(false);
+      });
     return () => { void recorder.cancel(); window.clearTimeout(stopTimer.current); };
   }, [desktop, recorder]);
 
@@ -239,11 +249,17 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
 
     {step === "translation" && <>
       <label><span>{t("Перевод по раскладке", "Translate by keyboard layout")}
-        <small>{t("Текст не покидает компьютер; направление определяется раскладкой поля.",
-          "Text never leaves the computer; the direction follows the target field layout.")}</small></span>
+        <small>{translationExternal
+          ? t("Перевод выполняется через внешний API, настроенный в разделе «Внешние API»; текст расшифровки будет отправлен этому сервису.",
+              "Translation uses the external API configured on the External APIs page; transcript text will be sent to that service.")
+          : t("Текст не покидает компьютер; направление определяется раскладкой поля.",
+              "Text never leaves the computer; the direction follows the target field layout.")}</small></span>
         <input type="checkbox" role="switch" disabled={!desktop || !settings || pending}
           checked={settings?.enabled ?? false} onChange={event => void toggleTranslation(event.target.checked)}/>
       </label>
+      {translationExternal && <p role="status">{t(
+        "Внешний перевод отправляет текст расшифровки выбранному провайдеру. Локальные файлы модели при этом не используются.",
+        "External translation sends transcript text to the selected provider. Local model files are not used.")}</p>}
       {!desktop && <small>{t("Настройки перевода доступны в приложении Windows.", "Translation settings are available in the Windows app.")}</small>}
       {desktop && !settings && <small>{t("Настройки перевода пока не загружены.", "The translation settings are not loaded yet.")}</small>}
       {settings && !settings.enabled && <small>{t("Перевод можно включить позже в разделе «Перевод».",

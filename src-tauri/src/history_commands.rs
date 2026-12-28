@@ -1,19 +1,9 @@
 use scribademon::history::{Entry, HistoryStore, Privacy};
-use std::{
-    sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use scribademon::unix_now;
+use std::sync::Mutex;
 use tauri::State;
 
 pub type History = Mutex<HistoryStore>;
-
-fn now() -> Result<i64, &'static str> {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| "clock")?
-        .as_secs();
-    seconds.try_into().map_err(|_| "clock")
-}
 
 #[tauri::command]
 pub fn list_history(store: State<'_, History>) -> Result<(Privacy, Vec<Entry>), &'static str> {
@@ -26,7 +16,7 @@ pub fn list_history(store: State<'_, History>) -> Result<(Privacy, Vec<Entry>), 
 #[tauri::command]
 pub fn add_history(store: State<'_, History>, text: String) -> Result<bool, &'static str> {
     let store = store.lock().map_err(|_| "store")?;
-    Ok(store.add(&text, now()?)?.is_some())
+    Ok(store.add(&text, unix_now()?)?.is_some())
 }
 
 #[tauri::command]

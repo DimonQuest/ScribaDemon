@@ -1,6 +1,13 @@
 import type { Receipt } from "./recording";
 
-export type PlaceDraft = { id: number; title: string; text: string; place?: string | null };
+export type PlaceDraft = {
+  id: number;
+  title: string;
+  text: string;
+  place?: string | null;
+  /** Revision returned by the store; every save must send the current one. */
+  version?: number;
+};
 export type PlaceReceipt = Receipt;
 
 export type PlaceState = {
@@ -12,7 +19,9 @@ export type PlaceState = {
   dirty: boolean;
   saving: boolean;
   busy: boolean;
-  status: "idle" | "saved" | "error" | "removed";
+  status: "idle" | "saved" | "error" | "removed" | "conflict";
+  /** Why the last save failed: another revision exists or the draft was deleted. */
+  conflict?: "stale" | "deleted";
   receipt?: PlaceReceipt;
   /** Manual choices offered when the current place cannot be identified. */
   choices?: PlaceDraft[];
@@ -21,7 +30,7 @@ export type PlaceState = {
 export type PlaceBackend = {
   focused(): Promise<string | null>;
   get(place: string): Promise<PlaceDraft | null>;
-  save(place: string, title: string, text: string): Promise<number>;
+  save(place: string, title: string, text: string, expectedVersion: number): Promise<number>;
   remove(place: string): Promise<void>;
   insert(place: string, text: string, confirm: boolean): Promise<PlaceReceipt>;
   /** Captures the target of the place while that place is focused. */
@@ -69,23 +78,41 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
         if (!place || !draft) break;
         const text = draft.text;
         const title = draft.title;
+        const version = draft.version ?? 0;
         const token = generation;
-        patch({ saving: true, status: "idle" });
+        patch({ saving: true, status: "idle", conflict: undefined });
         try {
-          const id = await api.save(place, title, text);
+          const id = await api.save(place, title, text, version);
           if (generation !== token || current.place !== place) break;
           const unchanged = current.draft?.text === text;
           patch({
             draft: current.draft
-              ? { ...current.draft, id, place: current.draft.place ?? place }
+              ? {
+                  ...current.draft,
+                  id,
+                  place: current.draft.place ?? place,
+                  version: version + 1,
+                }
               : current.draft,
             dirty: !unchanged,
             saving: false,
             status: unchanged ? "saved" : "idle",
+            conflict: undefined,
           });
-        } catch {
+        } catch (error) {
           if (generation === token && current.place === place) {
-            patch({ saving: false, status: "error" });
+            const code = String(error);
+            if (code === "conflict" || code === "deleted") {
+              // Keep the local edit and let the user decide whether to reload;
+              // never overwrite a newer revision or resurrect a deleted draft.
+              patch({
+                saving: false,
+                status: "conflict",
+                conflict: code === "deleted" ? "deleted" : "stale",
+              });
+            } else {
+              patch({ saving: false, status: "error" });
+            }
           }
           break;
         }
@@ -111,6 +138,7 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
         draft: { ...draft, text },
         dirty: true,
         status: "idle",
+        conflict: undefined,
         receipt: undefined,
       });
     },
@@ -159,6 +187,7 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
         dirty: false,
         saving: false,
         status: "idle",
+        conflict: undefined,
         receipt: undefined,
         choices: undefined,
       });
@@ -182,7 +211,40 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
         return;
       }
       if (token !== generation || current.place !== place || current.dirty || current.busy) return;
-      patch({ draft: draft ?? undefined, status: "idle", receipt: undefined });
+      patch({
+        draft: draft ?? undefined,
+        status: "idle",
+        conflict: undefined,
+        receipt: undefined,
+      });
+    },
+
+    /**
+     * Explicitly discards the local edit and loads the latest stored revision.
+     * Used after a save conflict, when the server holds a newer fragment or
+     * the draft was deleted.
+     */
+    async reload(): Promise<void> {
+      const place = current.place;
+      if (!place || current.busy) return;
+      const token = ++generation;
+      let draft: PlaceDraft | null;
+      try {
+        draft = await api.get(place);
+      } catch {
+        if (token === generation && current.place === place) patch({ status: "error" });
+        return;
+      }
+      if (token !== generation || current.place !== place || current.busy) return;
+      show({
+        ...current,
+        draft: draft ?? undefined,
+        dirty: false,
+        saving: false,
+        status: "idle",
+        conflict: undefined,
+        receipt: undefined,
+      });
     },
 
     async remove(): Promise<void> {
@@ -204,6 +266,7 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
         saving: false,
         busy: false,
         status: "removed",
+        conflict: undefined,
         receipt: undefined,
       });
     },
@@ -216,11 +279,17 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
     async insert(confirm = false): Promise<void> {
       if (current.busy || !current.place || !current.draft) return;
       if (!current.draft.text.trim()) return;
-      patch({ busy: true, status: "idle", receipt: undefined });
+      patch({ busy: true, status: "idle", conflict: undefined, receipt: undefined });
       if (current.dirty) await saveNow();
       const place = current.place;
       const draft = current.draft;
       if (!place || !draft) {
+        patch({ busy: false });
+        return;
+      }
+      if (current.dirty) {
+        // The save detected a conflict: inserting the stale local text would
+        // overwrite or resolve a revision the user has not seen yet.
         patch({ busy: false });
         return;
       }
@@ -250,6 +319,7 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
         saving: false,
         busy: false,
         status: "saved",
+        conflict: undefined,
         receipt: "inserted",
       });
     },
@@ -266,6 +336,7 @@ export function placeDrafts(api: PlaceBackend, changed: (next: PlaceState) => vo
         saving: false,
         busy: false,
         status: "idle",
+        conflict: undefined,
         receipt: undefined,
       });
     },

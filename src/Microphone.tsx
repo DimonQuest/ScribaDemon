@@ -150,7 +150,7 @@ export function Microphone({t, page, open, format, commands, dictionary, externa
   const shortcuts = <><OverlayControl t={t} visible={visible} usage={usage} snapshot={text === undefined ? snapshot : {...snapshot, text: (snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
   const placePanel = <PlaceDrafts t={t} snapshot={snapshot} busy={busy}
     visible={page === "home" || page === "dictation" || page === "mic"}
-    canContinue={Boolean(model.trim())} onContinue={continueDraft}/>;
+    canContinue={speechExternal || Boolean(model.trim())} onContinue={continueDraft}/>;
   if (!visible) return <>{shortcuts}{placePanel}</>;
   const deviceHelp = t("Подключите микрофон, разрешите доступ для классических приложений в параметрах Windows и обновите список.",
     "Reconnect your microphone, allow desktop microphone access in Windows settings and refresh the list.");

@@ -12,7 +12,7 @@ export function SaveDraft({t, text}: {t: T; text: string}) {
     <button disabled={status === "saving" || status === "saved"} onClick={async () => {
       setStatus("saving");
       try {
-        await invoke("save_draft", { id: null, title: "", text });
+        await invoke("save_draft", { id: null, title: "", text, expectedVersion: 0 });
         setStatus("saved");
       } catch {
         setStatus("error");
@@ -73,8 +73,17 @@ export function Drafts({t}: {t: T}) {
       event.preventDefault();
       if (busy) return;
       void perform(async () => {
-        const id = await invoke<number>("save_draft", {...selected, id: selected.id || null});
-        setSelected({...selected, id});
+        const id = await invoke<number>("save_draft", {
+          id: selected.id || null,
+          title: selected.title,
+          text: selected.text,
+          expectedVersion: selected.id ? (selected.version ?? 0) : 0
+        });
+        setSelected({
+          ...selected,
+          id,
+          version: selected.id ? (selected.version ?? 0) + 1 : 0
+        });
       });
     }}>
       <label>{t("Название", "Title")}

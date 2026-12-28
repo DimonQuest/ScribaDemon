@@ -155,7 +155,7 @@ export type Completion = { done: boolean; profile: Profile | null; language: Lan
 
 const EMPTY_COMPLETION: Completion = { done: false, profile: null, language: null };
 
-function completionFromRecord(record: unknown): Completion {
+export function completionFromRecord(record: unknown): Completion {
   if (!record || typeof record !== "object") return { ...EMPTY_COMPLETION };
   const value = record as { done?: unknown; profile?: unknown; language?: unknown };
   return {
@@ -178,11 +178,6 @@ export function readCompletion(storage: Storage): Completion {
 
 export function saveCompletion(storage: Storage, value: Completion): void {
   storage.setItem(ONBOARDING_KEY, JSON.stringify(value));
-}
-
-/** Read the same completion from the SQLite onboarding record (Tauri command). */
-export function completionFromStore(value: unknown): Completion {
-  return completionFromRecord(value);
 }
 
 /** Payload accepted by the Rust `set_onboarding` command. */

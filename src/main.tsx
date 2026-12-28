@@ -13,7 +13,7 @@ import { CommandSettings, readCommandPreferences, saveCommandPreferences } from 
 import { applyVoiceCommands, type VoiceCommand } from "./commands";
 import { TranslationSettings } from "./TranslationSettings";
 import { SetupWizard } from "./SetupWizard";
-import { readCompletion, saveCompletion, completionFromStore, onboardingRecord, reconcileCompletion, type Completion } from "./onboarding";
+import { readCompletion, saveCompletion, completionFromRecord, onboardingRecord, reconcileCompletion, type Completion } from "./onboarding";
 import { About } from "./About";
 import { useUpdates } from "./useUpdates";
 import { ExternalApi } from "./ExternalApi";
@@ -107,7 +107,7 @@ function App() {
       if (!active) return;
       let local: Completion = { done: false, profile: null, language: null };
       try { local = readCompletion(localStorage); } catch { /* storage unavailable */ }
-      const merged = reconcileCompletion(local, completionFromStore(raw));
+      const merged = reconcileCompletion(local, completionFromRecord(raw));
       if (merged.saveLocal) {
         try { saveCompletion(localStorage, merged.completion); } catch { /* keep the SQLite record */ }
       }

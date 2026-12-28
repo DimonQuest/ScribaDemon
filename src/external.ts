@@ -66,8 +66,8 @@ export function indicatorText(state: ExternalState | null, t: Translate): string
 
 const FAILURE_MESSAGES: Record<string, [string, string]> = {
   external_config: [
-    "Проверьте адрес (нужен http:// или https://) и модель в разделе «Внешние API».",
-    "Check the address (http:// or https:// is required) and the model on the External APIs page.",
+    "Проверьте адрес и модель в разделе «Внешние API»: для удалённого сервиса нужен https://, http:// разрешён только для 127.0.0.1, localhost и [::1].",
+    "Check the address and model on the External APIs page: a remote service requires https://, while http:// is allowed only for 127.0.0.1, localhost and [::1].",
   ],
   external_network: [
     "Внешний API недоступен — соединение не установлено.",

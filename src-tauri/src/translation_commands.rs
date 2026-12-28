@@ -254,12 +254,12 @@ fn translate_blocking(
                     source.code(),
                     target.code()
                 );
-                let (text, status, translated) =
+                let answer =
                     external::text_answer(external::text_call(endpoint, &prompt, text, &external::Http), text);
                 translation::Answer {
-                    text,
-                    status,
-                    translated,
+                    text: answer.text,
+                    status: answer.status,
+                    translated: answer.translated,
                 }
             } else {
                 let resolved = resolve(&settings);

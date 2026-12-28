@@ -248,10 +248,7 @@ fn http_transport_speaks_to_a_local_mock_server() {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+    fn read_request(stream: &mut std::net::TcpStream) -> String {
         let mut request = Vec::new();
         let mut chunk = [0u8; 1024];
         let mut expected = None;
@@ -277,20 +274,230 @@ fn http_transport_speaks_to_a_local_mock_server() {
             }
             request.extend_from_slice(&chunk[..count]);
         }
-        let body = "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}";
+        String::from_utf8_lossy(&request).into_owned()
+    }
+
+    fn reply(stream: &mut std::net::TcpStream, body: &str) {
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
-        let _ = stream.write_all(response.as_bytes());
-        String::from_utf8_lossy(&request).into_owned()
+        stream.write_all(response.as_bytes()).unwrap();
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for body in [
+            "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}",
+            "{\"data\":[{\"id\":\"local-model\"}]}",
+            "{\"text\":\"hello from whisper\"}",
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            seen.push(read_request(&mut stream));
+            reply(&mut stream, body);
+        }
+        seen
     });
 
     let endpoint = external(&format!("http://{address}/v1"), "m", "sk-secret");
     let text = text_call(&endpoint, "system", "text", &Http).unwrap();
     assert_eq!(text, "ok");
-    let request = server.join().unwrap();
-    assert!(request.starts_with("POST /v1/chat/completions HTTP/1.1"));
-    assert!(request.to_ascii_lowercase().contains("authorization: bearer sk-secret"));
-    assert!(request.contains("text"));
+    // A bare server address (LM Studio / Ollama style) is normalized to /v1.
+    let bare = Endpoint {
+        base_url: normalize_base_url(&format!("http://{address}")),
+        ..endpoint.clone()
+    };
+    assert_eq!(probe(&bare, &Http), Ok(()));
+    let wav = wav_pcm16(&[0, 100], 16_000);
+    assert_eq!(
+        speech_call(&bare, &wav, Some("ru"), &Http),
+        Ok("hello from whisper".to_owned())
+    );
+    let seen = server.join().unwrap();
+    assert!(seen[0].starts_with("POST /v1/chat/completions HTTP/1.1"));
+    assert!(seen[0]
+        .to_ascii_lowercase()
+        .contains("authorization: bearer sk-secret"));
+    assert!(seen[0].contains("text"));
+    assert!(seen[1].starts_with("GET /v1/models HTTP/1.1"));
+    assert!(seen[2].starts_with("POST /v1/audio/transcriptions HTTP/1.1"));
+    assert!(seen[2].contains("name=\"model\"\r\n\r\nm"));
+    assert!(seen[2].contains("name=\"language\"\r\n\r\nru"));
+}
+
+#[test]
+fn base_url_normalization_adds_v1_only_to_bare_servers() {
+    assert_eq!(
+        normalize_base_url("http://127.0.0.1:11434"),
+        "http://127.0.0.1:11434/v1"
+    );
+    assert_eq!(
+        normalize_base_url("http://127.0.0.1:1234/"),
+        "http://127.0.0.1:1234/v1"
+    );
+    assert_eq!(
+        normalize_base_url("http://127.0.0.1:1234/v1/"),
+        "http://127.0.0.1:1234/v1"
+    );
+    assert_eq!(
+        normalize_base_url("https://gateway.example/openai/v1/"),
+        "https://gateway.example/openai/v1"
+    );
+}
+
+#[test]
+fn settings_input_keeps_replaces_and_clears_the_key_and_validates() {
+    let current = Settings {
+        speech: Endpoint {
+            external: true,
+            base_url: "http://localhost:1234/v1".to_owned(),
+            model: "old".to_owned(),
+            key: "stored-secret".to_owned(),
+        },
+        ..Settings::default()
+    };
+    let kept = SettingsInput {
+        speech: EndpointInput {
+            external: true,
+            base_url: "http://127.0.0.1:1234/".to_owned(),
+            model: " new-model ".to_owned(),
+            key: None,
+        },
+        ..SettingsInput::default()
+    }
+    .apply(&current)
+    .unwrap();
+    assert_eq!(kept.speech.base_url, "http://127.0.0.1:1234/v1");
+    assert_eq!(kept.speech.model, "new-model");
+    assert_eq!(kept.speech.key, "stored-secret");
+
+    let replaced = SettingsInput {
+        speech: EndpointInput {
+            external: true,
+            base_url: "http://127.0.0.1:1234/v1".to_owned(),
+            model: "m".to_owned(),
+            key: Some("  fresh-secret  ".to_owned()),
+        },
+        ..SettingsInput::default()
+    }
+    .apply(&current)
+    .unwrap();
+    assert_eq!(replaced.speech.key, "fresh-secret");
+
+    let cleared = SettingsInput {
+        speech: EndpointInput {
+            external: false,
+            base_url: "http://127.0.0.1:1234/v1".to_owned(),
+            model: "m".to_owned(),
+            key: Some(String::new()),
+        },
+        ..SettingsInput::default()
+    }
+    .apply(&current)
+    .unwrap();
+    assert_eq!(cleared.speech.key, "");
+    assert!(!cleared.speech.external);
+
+    let missing_model = SettingsInput {
+        speech: EndpointInput {
+            external: true,
+            base_url: "http://127.0.0.1:1234".to_owned(),
+            model: "   ".to_owned(),
+            key: None,
+        },
+        ..SettingsInput::default()
+    };
+    assert_eq!(missing_model.apply(&current).unwrap_err(), Failure::Config);
+}
+
+#[test]
+fn invalid_external_configuration_never_reaches_the_transport() {
+    let invalid = [
+        Endpoint {
+            external: true,
+            base_url: "ftp://localhost/v1".to_owned(),
+            model: "m".to_owned(),
+            key: String::new(),
+        },
+        Endpoint {
+            external: true,
+            base_url: "http://localhost:1234/v1".to_owned(),
+            model: " ".to_owned(),
+            key: String::new(),
+        },
+        Endpoint {
+            external: true,
+            base_url: "http://".to_owned(),
+            model: "m".to_owned(),
+            key: String::new(),
+        },
+    ];
+    for endpoint in invalid {
+        let fake = Fake::ok("{}");
+        assert_eq!(
+            text_call(&endpoint, "system", "text", &fake),
+            Err(Failure::Config)
+        );
+        assert_eq!(
+            speech_call(&endpoint, b"wav", None, &fake),
+            Err(Failure::Config)
+        );
+        assert_eq!(probe(&endpoint, &fake), Err(Failure::Config));
+        assert!(fake.requests.borrow().is_empty());
+        assert_eq!(Failure::Config.code(), "external_config");
+    }
+}
+
+#[test]
+fn frontend_state_never_serializes_the_key() {
+    let settings = Settings {
+        speech: Endpoint {
+            external: true,
+            base_url: "http://127.0.0.1:1234/v1".to_owned(),
+            model: "whisper-1".to_owned(),
+            key: "sk-hidden-secret".to_owned(),
+        },
+        translation: Endpoint {
+            external: false,
+            base_url: String::new(),
+            model: String::new(),
+            key: "sk-another-secret".to_owned(),
+        },
+        ..Settings::default()
+    };
+    let json = serde_json::to_string(&StateView::from(&settings)).unwrap();
+    assert!(!json.contains("sk-hidden-secret"));
+    assert!(!json.contains("sk-another-secret"));
+    assert!(!json.contains("\"key\""));
+    assert!(json.contains("\"has_key\":true"));
+    assert!(json.contains("\"has_key\":false"));
+}
+
+#[test]
+fn speech_call_reads_the_transcript_and_maps_failures() {
+    let endpoint = external("http://127.0.0.1:1234/v1", "whisper-1", "sk-secret");
+    let ok = Fake::ok(r#"{"text":" hello "}"#);
+    assert_eq!(
+        speech_call(&endpoint, b"wav", Some("ru"), &ok),
+        Ok(" hello ".to_owned())
+    );
+    assert!(ok.requests.borrow()[0]
+        .body
+        .windows(4)
+        .any(|window| window == b"ru\r\n"));
+
+    let empty = Fake::ok(r#"{"text":"   "}"#);
+    assert_eq!(
+        speech_call(&endpoint, b"wav", None, &empty),
+        Err(Failure::Response)
+    );
+
+    let mut unauthorized = Fake::ok("{}");
+    unauthorized.status = 403;
+    assert_eq!(
+        speech_call(&endpoint, b"wav", None, &unauthorized),
+        Err(Failure::Auth)
+    );
 }

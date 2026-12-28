@@ -305,6 +305,20 @@ fn capture(
     }
 }
 
+/// The provider choice is exclusive, and a microphone test (`dictation ==
+/// false`) never uses an external service even when one is configured.
+fn speech_provider(
+    dictation: bool,
+    external: bool,
+    endpoint: Option<scribademon::external::Endpoint>,
+) -> Option<scribademon::external::Endpoint> {
+    if dictation && external {
+        endpoint
+    } else {
+        None
+    }
+}
+
 #[tauri::command]
 pub fn start_capture(
     state: State<'_, Recorder>,
@@ -322,16 +336,21 @@ pub fn start_capture(
     }
     // The provider choice is exclusive: an external speech service replaces
     // the local Vosk model instead of running next to it.
-    let settings = prefs
-        .lock()
-        .map_err(|_| "device")?
-        .external_settings()
-        .map_err(|_| "device")?;
     let model = model.map(PathBuf::from);
     // `model: None` is the microphone test (level only); a dictation always
     // carries a model argument, possibly an empty string for external speech.
     let dictation = model.is_some();
-    let provider = (dictation && settings.speech.external).then_some(settings.speech);
+    let (speech_external, speech_endpoint) = {
+        let guard = prefs.lock().map_err(|_| "device")?;
+        let enabled = guard.external_enabled("speech").map_err(|_| "device")?;
+        let endpoint = if enabled {
+            Some(guard.external_endpoint("speech").map_err(|_| "device")?)
+        } else {
+            None
+        };
+        (enabled, endpoint)
+    };
+    let provider = speech_provider(dictation, speech_external, speech_endpoint);
     if provider.is_none() {
         if let Some(path) = model.as_ref() {
             if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
@@ -461,4 +480,27 @@ pub async fn stop_capture(
     })
     .await
     .map_err(|_| "recognition")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scribademon::external::Endpoint;
+
+    #[test]
+    fn microphone_test_and_local_choice_never_select_external_speech() {
+        let endpoint = Endpoint {
+            external: true,
+            base_url: "http://127.0.0.1:1234/v1".to_owned(),
+            model: "whisper-1".to_owned(),
+            key: "sk-secret".to_owned(),
+        };
+        assert_eq!(speech_provider(true, false, None), None);
+        // Level testing (`model: None` in start_capture) must stay local.
+        assert_eq!(speech_provider(false, true, Some(endpoint.clone())), None);
+        let provider = speech_provider(true, true, Some(endpoint.clone())).unwrap();
+        assert_eq!(provider.model, "whisper-1");
+        assert_eq!(provider.key, "sk-secret");
+        assert_eq!(speech_provider(true, true, None), None);
+    }
 }

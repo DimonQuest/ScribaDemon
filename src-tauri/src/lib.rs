@@ -55,23 +55,10 @@ impl Preferences {
         })?;
         for row in rows {
             let (op, external, base_url, model, key_blob) = row?;
-            let key = if key_blob.is_empty() {
-                String::new()
-            } else {
-                // A corrupt or foreign DPAPI blob must fail the load instead
-                // of silently acting as an empty key (which would overwrite
-                // the stored secret on the next save).
-                let bytes = drafts::dpapi(&key_blob, false).map_err(|_| {
-                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
-                        "protection",
-                    )))
-                })?;
-                String::from_utf8(bytes).map_err(|_| {
-                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
-                        "protection",
-                    )))
-                })?
-            };
+            // A corrupt or foreign DPAPI blob must fail the load instead
+            // of silently acting as an empty key (which would overwrite
+            // the stored secret on the next save).
+            let key = decode_external_key(&key_blob)?;
             let endpoint = external::Endpoint {
                 external,
                 base_url,
@@ -86,6 +73,40 @@ impl Preferences {
             }
         }
         Ok(settings)
+    }
+
+    /// Cheap flag check for local processing paths: it must not decrypt (or
+    /// fail on) an unrelated provider's key.
+    pub fn external_enabled(&self, operation: &str) -> Result<bool> {
+        self.0
+            .query_row(
+                "SELECT external FROM external_api WHERE op = ?1",
+                [operation],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|value| value != 0)
+    }
+
+    /// One provider endpoint, decrypted only when it is actually used.
+    pub fn external_endpoint(&self, operation: &str) -> Result<external::Endpoint> {
+        let (external, base_url, model, key_blob) = self.0.query_row(
+            "SELECT external, base_url, model, key_blob FROM external_api WHERE op = ?1",
+            [operation],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)? != 0,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Vec<u8>>(3)?,
+                ))
+            },
+        )?;
+        Ok(external::Endpoint {
+            external,
+            base_url,
+            model,
+            key: decode_external_key(&key_blob)?,
+        })
     }
 
     pub fn set_external_settings(&self, settings: &external::Settings) -> Result<()> {
@@ -148,6 +169,18 @@ impl Preferences {
         )?;
         Ok(())
     }
+}
+
+fn decode_external_key(blob: &[u8]) -> Result<String> {
+    if blob.is_empty() {
+        return Ok(String::new());
+    }
+    let bytes = drafts::dpapi(blob, false).map_err(|_| {
+        rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other("protection")))
+    })?;
+    String::from_utf8(bytes).map_err(|_| {
+        rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other("protection")))
+    })
 }
 
 // Shared speech boundary for local capture and diagnostics.

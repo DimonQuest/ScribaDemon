@@ -45,15 +45,16 @@ pub fn external_probe(
     operation: String,
     endpoint: Option<EndpointInput>,
 ) -> Outcome<String> {
-    let settings = prefs
-        .lock()
-        .map_err(|_| "busy")?
-        .external_settings()
+    if !external::OPERATIONS.contains(&operation.as_str()) {
+        return Err("operation");
+    }
+    let guard = prefs.lock().map_err(|_| "busy")?;
+    let stored = guard
+        .external_endpoint(&operation)
         .map_err(|_| "disk")?;
-    let stored = settings.get(&operation).ok_or("operation")?;
     let candidate = match endpoint {
-        Some(input) => external::merge_endpoint(stored, input),
-        None => stored.clone(),
+        Some(input) => external::merge_endpoint(&stored, input),
+        None => stored,
     };
     if !candidate.external {
         return Err("local");
@@ -74,15 +75,13 @@ pub fn enhance_text(
     prefs: State<'_, Mutex<Preferences>>,
     text: String,
 ) -> Outcome<String> {
-    let settings = prefs
-        .lock()
-        .map_err(|_| "busy")?
-        .external_settings()
-        .map_err(|_| "disk")?;
-    let endpoint = &settings.enhance;
-    if !endpoint.external {
+    let guard = prefs.lock().map_err(|_| "busy")?;
+    if !guard.external_enabled("enhance").map_err(|_| "disk")? {
         return Err("local");
     }
-    external::text_call(endpoint, ENHANCE_SYSTEM, &text, &external::Http)
+    let endpoint = guard
+        .external_endpoint("enhance")
+        .map_err(|_| "disk")?;
+    external::text_call(&endpoint, ENHANCE_SYSTEM, &text, &external::Http)
         .map_err(|failure| failure.code())
 }

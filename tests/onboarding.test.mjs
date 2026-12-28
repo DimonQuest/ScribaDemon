@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   STEPS, initialWizard, advance, gotoStep, canAdvance,
   measure, recommendProfile, chooseProfile, applyMeasurement, selectProfile, setLanguage,
-  readCompletion, saveCompletion, completionFromStore, onboardingRecord, reconcileCompletion,
+  readCompletion, saveCompletion, completionFromRecord, onboardingRecord, reconcileCompletion,
   modelPathFor, languageFromModel, ONBOARDING_KEY, MODELS, LITE_RAM_BUDGET_MIB
 } from '../src/onboarding.ts';
 
@@ -176,10 +176,10 @@ test("the catalog model for a language maps to a local path", () => {
 test("completion reconciles the local mirror with the SQLite onboarding record", () => {
   const done = {done: true, profile: "lite", language: "en"};
   const empty = {done: false, profile: null, language: null};
-  assert.deepEqual(completionFromStore({done: true, profile: "lite", language: "en"}), done);
-  assert.deepEqual(completionFromStore({done: true, profile: "quality", language: "de"}),
+  assert.deepEqual(completionFromRecord({done: true, profile: "lite", language: "en"}), done);
+  assert.deepEqual(completionFromRecord({done: true, profile: "quality", language: "de"}),
     {done: true, profile: null, language: null});
-  assert.deepEqual(completionFromStore(null), empty);
+  assert.deepEqual(completionFromRecord(null), empty);
   assert.deepEqual(onboardingRecord(done), {done: true, profile: "lite", language: "en"});
   assert.deepEqual(onboardingRecord(empty), {done: false, profile: "", language: ""});
 

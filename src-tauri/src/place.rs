@@ -26,7 +26,10 @@ pub struct Place {
 }
 
 impl Place {
-    pub fn new(
+    /// Test-only constructor for expected key comparisons; production places
+    /// always come from [`classify`].
+    #[cfg(test)]
+    fn new(
         process: impl Into<String>,
         window_class: impl Into<String>,
         window_title: impl Into<String>,
@@ -101,10 +104,6 @@ impl Place {
             .chars()
             .take(200)
             .collect()
-    }
-
-    pub fn context(&self) -> Option<&Context> {
-        self.context.as_ref()
     }
 }
 
@@ -247,14 +246,21 @@ pub fn classify(captured: Captured) -> Decision {
         ParsedTitle::AppOnly => (None, true),
         ParsedTitle::Empty => (None, false),
     };
-    // A resource is only reported when the visible title alone cannot separate
-    // equal names, so it wins over the title context. Otherwise the window
-    // title names the tab/document/chat as well as the window itself and is
-    // preferred, because UI Automation occasionally reports generic names
-    // (for example a document control called "Text editor").
+    // A captured UI Automation context is more specific than the window title
+    // and must win even without a resource: in-page chats in a browser keep a
+    // generic window title such as "Telegram - Google Chrome", and letting the
+    // title context win would merge every chat in that window. The one
+    // exception is a generic Document name ("Text editor"), which UI Automation
+    // reports for ordinary editors where the title names the real document.
     let context = match automation_context {
-        Some(automation) if automation.resource.is_some() => Some(automation),
-        Some(automation) => title_context.or(Some(automation)),
+        Some(automation)
+            if automation.kind == ContextKind::Document
+                && title_context.is_some()
+                && is_generic_document_name(&automation.title) =>
+        {
+            title_context
+        }
+        Some(automation) => Some(automation),
         None => title_context,
     };
     if let Some(context) = context {
@@ -342,6 +348,22 @@ fn parse_title(title: &str, process: &str) -> ParsedTitle {
         title: title.to_string(),
         resource: None,
     })
+}
+
+/// UI Automation names some document controls generically instead of using
+/// the file or page name; such a name must not hide the window-title document.
+fn is_generic_document_name(name: &str) -> bool {
+    matches!(
+        name.trim().to_lowercase().as_str(),
+        "document"
+            | "text document"
+            | "text editor"
+            | "editor"
+            | "page"
+            | "web page"
+            | "web document"
+            | "untitled"
+    )
 }
 
 fn split_app_suffix(title: &str) -> Option<(&str, &str)> {
@@ -899,5 +921,38 @@ mod tests {
             Automation::Unavailable,
         ));
         assert_eq!(automated, by_title);
+    }
+
+    #[test]
+    fn a_captured_chat_wins_over_a_browser_window_title() {
+        // A web chat lives inside a browser whose title only names the site
+        // ("Telegram - Google Chrome"). The UI Automation chat context has no
+        // resource, yet it must separate Alice from Bob instead of letting
+        // both fall back to the same title context.
+        let alice = for_process(
+            "chrome.exe",
+            "Telegram - Google Chrome",
+            chat("Alice"),
+        );
+        let bob = for_process("chrome.exe", "Telegram - Google Chrome", chat("Bob"));
+        assert_ne!(key_of(alice.clone()), key_of(bob));
+        let Decision::Place(place) = classify(alice) else {
+            panic!("expected a chat place");
+        };
+        assert_eq!(place.label(), "chrome.exe — Alice");
+
+        // A tab title reported by UI Automation likewise wins over the window
+        // title when it is not the generic title-derived name.
+        let first = for_process(
+            "chrome.exe",
+            "Telegram - Google Chrome",
+            context(ContextKind::Tab, "Alice", None),
+        );
+        let second = for_process(
+            "chrome.exe",
+            "Telegram - Google Chrome",
+            context(ContextKind::Tab, "Bob", None),
+        );
+        assert_ne!(key_of(first), key_of(second));
     }
 }

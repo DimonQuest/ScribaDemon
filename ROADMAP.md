@@ -27,3 +27,11 @@
 - Этап 8 (качество, производительность, приватность и устойчивость на целевом оборудовании) **не завершён**: Windows 10, CPU без дискретной графики, AMD, Intel, физический микрофон и замеры задержек/простоя не проверены. Поддерживается только профиль Lite; Balanced и Quality недоступны, ускорение CUDA/Vulkan не подключено к приложению.
 - Этап 9: материалы GitHub, лицензия, документация и шаблоны подготовлены; установщик на чистых машинах Windows 10/11 не проверялся.
 - Этап 10 (открыть репозиторий и выпустить 1.0) требует отдельного решения владельца и **не выполнен**.
+
+## English summary
+
+ScribaDemon is being built as a Windows dictation app in the local `integration` branch. First-run setup, persisted settings, local Vosk recognition on CPU and RU ↔ EN layout-based translation are wired into the app. Synthetic recordings provide preliminary engine comparisons for Vosk, GigaAM and Whisper; CUDA was measured on a test bench, while Vulkan on AMD/Intel, physical-microphone dictation, translation in a live field and end-to-end tests in other applications are still pending.
+
+Version 1.0.0 is prepared as a **release candidate**: automated checks pass and the open-source materials are in place. Hardware/manual scenarios and latency, idle and memory targets are not yet verified — see the [release-readiness report](docs/release-readiness.md).
+
+Stages 0–7 are implemented locally and their automated checks are listed in the release-readiness report. Stage 8 (quality, performance, privacy and resilience on target hardware) is **not complete**: Windows 10, CPU-only, AMD and Intel systems, a physical microphone, and latency/idle measurements have not been tested. Only the Lite profile is supported; Balanced and Quality are unavailable, and CUDA/Vulkan acceleration is not connected to the app. Stage 9: GitHub materials, licence, documentation and templates are prepared; the installer has not been tested on clean Windows 10/11 machines. Stage 10 (publishing the repository and shipping 1.0) requires a separate owner decision and is **not done**. Stage 11 covers future work: file transcription, subtitle export and translating selected text.

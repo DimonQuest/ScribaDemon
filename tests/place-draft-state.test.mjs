@@ -6,7 +6,7 @@ function setup(initial = {}) {
   const drafts = new Map();
   let next = 0;
   for (const [place, text] of Object.entries(initial)) {
-    drafts.set(place, { id: ++next, title: `${place} window`, text, place });
+    drafts.set(place, { id: ++next, title: `${place} window`, text, place, version: 0 });
   }
   const calls = { save: [], remove: [], insert: [], prepare: [] };
   let focused = null;
@@ -18,13 +18,13 @@ function setup(initial = {}) {
       const row = drafts.get(place);
       return row ? { ...row } : null;
     },
-    save: async (place, title, text) => {
+    save: async (place, title, text, expectedVersion) => {
       if (failSave) throw "disk";
-      calls.save.push([place, title, text]);
+      calls.save.push([place, title, text, expectedVersion]);
       const existing = drafts.get(place);
-      const row = existing
-        ? { ...existing, title, text }
-        : { id: ++next, title, text, place };
+      if (!existing) throw "deleted";
+      if ((existing.version ?? 0) !== expectedVersion) throw "conflict";
+      const row = { ...existing, title, text, version: (existing.version ?? 0) + 1 };
       drafts.set(place, row);
       return row.id;
     },
@@ -91,17 +91,17 @@ test("pending edits are saved before switching away and before inserting", async
   assert.equal(controller.state().dirty, true);
   io.focus("browser");
   await controller.sync();
-  assert.deepEqual(io.calls.save, [["telegram", "telegram window", "привет, правка"]]);
+  assert.deepEqual(io.calls.save, [["telegram", "telegram window", "привет, правка", 0]]);
   assert.equal(controller.state().place, "browser");
   assert.equal(io.drafts.get("telegram").text, "привет, правка");
   controller.edit("hello, edit");
   io.reply("manual");
   await controller.insert();
-  assert.deepEqual(io.calls.save.at(-1), ["browser", "browser window", "hello, edit"]);
+  assert.deepEqual(io.calls.save.at(-1), ["browser", "browser window", "hello, edit", 0]);
   assert.deepEqual(io.calls.insert, [["browser", "hello, edit", false]]);
 });
 
-test("edits survive an ambiguity round trip and a late refresh never overwrites them", async () => {
+test("edits survive ambiguity and a newer revision conflicts instead of being overwritten", async () => {
   const io = setup({ telegram: "исходный" });
   const controller = placeDrafts(io.api);
   io.focus("telegram");
@@ -115,11 +115,46 @@ test("edits survive an ambiguity round trip and a late refresh never overwrites 
   await controller.sync();
   assert.equal(controller.state().ambiguous, false);
   assert.equal(controller.state().draft.text, "моя правка");
-  // A refresh while dirty must not replace local text with the stored one.
-  io.drafts.set("telegram", { ...io.drafts.get("telegram"), text: "поздний результат" });
+  // A late fragment appended a newer revision. Refreshing must not replace
+  // the local edit or overwrite the stored revision; it exposes a conflict.
+  io.drafts.set("telegram", {
+    ...io.drafts.get("telegram"),
+    text: "поздний результат",
+    version: (io.drafts.get("telegram").version ?? 0) + 1
+  });
   await controller.refresh();
   assert.equal(controller.state().draft.text, "моя правка");
-  assert.equal(io.drafts.get("telegram").text, "моя правка");
+  assert.equal(controller.state().status, "conflict");
+  assert.equal(controller.state().conflict, "stale");
+  assert.equal(controller.state().dirty, true);
+  assert.equal(io.drafts.get("telegram").text, "поздний результат");
+  // Reload explicitly discards the local edit in favour of the latest row.
+  await controller.reload();
+  assert.equal(controller.state().draft.text, "поздний результат");
+  assert.equal(controller.state().status, "idle");
+  assert.equal(controller.state().dirty, false);
+  assert.equal(controller.state().conflict, undefined);
+});
+
+test("a draft deleted elsewhere stays deleted and cannot be recreated by an autosave", async () => {
+  const io = setup({ telegram: "исходный" });
+  const controller = placeDrafts(io.api);
+  io.focus("telegram");
+  await controller.sync();
+  controller.edit("правка");
+  io.drafts.delete("telegram");
+  await controller.save();
+  assert.equal(controller.state().status, "conflict");
+  assert.equal(controller.state().conflict, "deleted");
+  assert.equal(controller.state().draft.text, "правка");
+  assert.equal(io.drafts.has("telegram"), false);
+  // Inserting must not proceed after the failed save.
+  await controller.insert();
+  assert.deepEqual(io.calls.insert, []);
+  await controller.reload();
+  assert.equal(controller.state().draft, undefined);
+  assert.equal(controller.state().dirty, false);
+  assert.equal(io.drafts.has("telegram"), false);
 });
 
 test("an unknown place offers only manual choices and never inserts automatically", async () => {

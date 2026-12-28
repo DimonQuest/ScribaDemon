@@ -280,19 +280,65 @@ pub fn normalize_base_url(base: &str) -> String {
     }
 }
 
+/// Whether an `http://` address points only at this computer. Plain HTTP is
+/// never allowed for a remote host because it would expose the bearer key,
+/// audio and text in transit.
+fn is_loopback_http(base: &str) -> bool {
+    let Some(rest) = base.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return false;
+        };
+        let host = &rest[..end];
+        let tail = &rest[end + 1..];
+        if !tail.is_empty() {
+            let Some(port) = tail.strip_prefix(':') else {
+                return false;
+            };
+            if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
+                return false;
+            }
+        }
+        host == "::1"
+    } else {
+        let host = authority
+            .rsplit_once(':')
+            .filter(|(_, port)| {
+                !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit())
+            })
+            .map(|(host, _)| host)
+            .unwrap_or(authority);
+        host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1"
+    };
+    host
+}
+
 /// Validate an endpoint that is about to leave the computer. A local endpoint
-/// is always valid; an external one needs an http(s) address and a model.
-/// The key is optional because LM Studio and Ollama run without one.
+/// is always valid; an external one needs an `https://` address (plain
+/// `http://` is accepted only for loopback hosts) and a model. The key is
+/// optional because LM Studio and Ollama run without one.
 pub fn validate_endpoint(endpoint: &Endpoint) -> Result<(), Failure> {
     if !endpoint.external {
         return Ok(());
     }
     let base = endpoint.base_url.trim();
-    let http = base.starts_with("http://") || base.starts_with("https://");
-    if !http
-        || base.chars().any(char::is_whitespace)
-        || base.split("://").nth(1).is_none_or(str::is_empty)
-    {
+    let valid_scheme = if base.starts_with("https://") {
+        base.split("://").nth(1).is_some_and(|rest| {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            !authority.is_empty() && !authority.contains('@')
+        })
+    } else if base.starts_with("http://") {
+        is_loopback_http(base)
+    } else {
+        false
+    };
+    if !valid_scheme || base.chars().any(char::is_whitespace) {
         return Err(Failure::Config);
     }
     if endpoint.model.trim().is_empty() {
@@ -484,15 +530,33 @@ pub fn probe(endpoint: &Endpoint, transport: &dyn Transport) -> Result<(), Failu
     Ok(())
 }
 
-/// A failed external call keeps the source text: there is no path back to
-/// local processing once the external provider was chosen.
-pub fn text_answer(result: Result<String, Failure>, original: &str) -> (String, &'static str, bool) {
+/// Result of an external text operation, whether it succeeded or kept the
+/// source text. A failed external call keeps the source: there is no path back
+/// to local processing once the external provider was chosen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextAnswer {
+    pub text: String,
+    pub status: &'static str,
+    pub translated: bool,
+}
+
+pub fn text_answer(result: Result<String, Failure>, original: &str) -> TextAnswer {
     match result {
-        Ok(text) => (text, "translated", true),
-        Err(failure) if failure == Failure::Local => {
-            (original.to_owned(), "unavailable", false)
-        }
-        Err(failure) => (original.to_owned(), failure.code(), false),
+        Ok(text) => TextAnswer {
+            text,
+            status: "translated",
+            translated: true,
+        },
+        Err(failure) if failure == Failure::Local => TextAnswer {
+            text: original.to_owned(),
+            status: "unavailable",
+            translated: false,
+        },
+        Err(failure) => TextAnswer {
+            text: original.to_owned(),
+            status: failure.code(),
+            translated: false,
+        },
     }
 }
 

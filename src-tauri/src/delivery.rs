@@ -16,6 +16,30 @@ use windows_sys::Win32::{
     },
 };
 
+/// True when this application's own window is in the foreground. A prepared
+/// place target may only turn into «confirm» from there (the user returned to
+/// the app and is asked to go back); a different application with an unknown
+/// or ambiguous place must stay `manual`.
+fn foreground_is_ours() -> bool {
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() {
+        return false;
+    }
+    let mut process = 0;
+    unsafe {
+        GetWindowThreadProcessId(window, &mut process);
+    }
+    process == std::process::id()
+}
+
+/// Whether clicking Insert outside the focused place should ask for
+/// confirmation or stay a manual copy. The current place is always re-read:
+/// only our own window (with no known place) may use a prepared target; any
+/// other application's unknown, ambiguous or different place is manual.
+fn confirm_allowed(current_place: Option<&str>, place: &str, app_foreground: bool) -> bool {
+    current_place != Some(place) && app_foreground
+}
+
 type Identity = (usize, usize, u32, u32);
 
 fn window_text(hwnd: HWND) -> Option<String> {
@@ -414,6 +438,9 @@ impl Delivery {
                 };
                 *slot = Some((place.to_owned(), target));
             } else {
+                if !confirm_allowed(current_place().as_deref(), place, foreground_is_ours()) {
+                    return "manual";
+                }
                 let Ok(slot) = self.manual.lock() else {
                     return "manual";
                 };
@@ -511,20 +538,21 @@ pub fn hold_place_draft(
         drafts.lock().map_err(|_| "store")?.finish(
             &binding,
             &text,
-            crate::draft_commands::now()?,
+            scribademon::unix_now()?,
         )
     };
     match saved {
         Ok(_) => Ok(true),
         Err(_) => {
             let fallback = if binding.in_memory() || incognito {
-                memory.lock().map_err(|_| "store")?.save(None, "", &text)
+                memory.lock().map_err(|_| "store")?.save(None, "", &text, 0)
             } else {
                 drafts.lock().map_err(|_| "store")?.save(
                     None,
                     "",
                     &text,
-                    crate::draft_commands::now()?,
+                    0,
+                    scribademon::unix_now()?,
                 )
             };
             Ok(fallback.is_ok())
@@ -544,4 +572,20 @@ pub async fn deliver_capture(
         .await
         .unwrap_or("unknown")
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::confirm_allowed;
+
+    #[test]
+    fn confirmation_requires_the_app_window_and_rechecks_the_place() {
+        // Our own window is in front: a prepared target may ask to return.
+        assert!(confirm_allowed(None, "place:a", true));
+        // Another app has an unknown/ambiguous place: never offer automatic
+        // confirmation through a stale prepared target.
+        assert!(!confirm_allowed(None, "place:a", false));
+        assert!(!confirm_allowed(Some("place:b"), "place:a", false));
+        assert!(!confirm_allowed(Some("place:a"), "place:a", false));
+    }
 }

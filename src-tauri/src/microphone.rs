@@ -337,6 +337,13 @@ fn speech_provider(
     }
 }
 
+/// A model path normally means a dictation, except in the onboarding speed
+/// test: that capture recognises audio for measurement but must never bind a
+/// place or leave a draft/history row behind.
+fn is_dictation(model_present: bool, measure: bool) -> bool {
+    model_present && !measure
+}
+
 #[tauri::command]
 pub fn start_capture(
     state: State<'_, Recorder>,
@@ -350,6 +357,7 @@ pub fn start_capture(
     suppress: Option<bool>,
     pause: Option<u8>,
     place: Option<String>,
+    measure: Option<bool>,
 ) -> Outcome<u32> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let mut guard = state.0.lock().map_err(|_| "device")?;
@@ -361,7 +369,9 @@ pub fn start_capture(
     let model = model.map(PathBuf::from);
     // `model: None` is the microphone test (level only); a dictation always
     // carries a model argument, possibly an empty string for external speech.
-    let dictation = model.is_some();
+    // The onboarding speed test passes `measure: true` with a model so it can
+    // recognize speech for timing without becoming a dictation.
+    let dictation = is_dictation(model.is_some(), measure.unwrap_or(false));
     let (speech_external, speech_endpoint) = {
         let guard = prefs.lock().map_err(|_| "device")?;
         let enabled = guard.external_enabled("speech").map_err(|_| "device")?;
@@ -398,7 +408,6 @@ pub fn start_capture(
         .map(str::trim)
         .filter(|value| !value.is_empty() && value.len() <= 512)
         .map(str::to_string);
-    let dictation = model.is_some();
     let draft_only = explicit.is_some();
     let (place, label) = match explicit {
         Some(place) => (Some(place), String::new()),
@@ -425,7 +434,7 @@ pub fn start_capture(
             drafts
                 .lock()
                 .ok()?
-                .bind_labeled(place, &label, crate::draft_commands::now().ok()?)
+                .bind_labeled(place, &label, scribademon::unix_now().ok()?)
                 .ok()
         }
     });
@@ -563,13 +572,14 @@ pub async fn stop_capture(
         let incognito = crate::draft_commands::incognito(&history).unwrap_or(true);
         let save_unplaced = |fragment: &str, in_memory: bool| -> Outcome<i64> {
             if in_memory {
-                memory.lock().map_err(|_| "store")?.save(None, "", fragment)
+                memory.lock().map_err(|_| "store")?.save(None, "", fragment, 0)
             } else {
                 drafts.lock().map_err(|_| "store")?.save(
                     None,
                     "",
                     fragment,
-                    crate::draft_commands::now()?,
+                    0,
+                    scribademon::unix_now()?,
                 )
             }
         };
@@ -599,7 +609,7 @@ pub async fn stop_capture(
                     drafts.lock().map_err(|_| "store")?.finish(
                         binding,
                         &text,
-                        crate::draft_commands::now()?,
+                        scribademon::unix_now()?,
                     )
                 };
                 return Ok(match saved {
@@ -661,6 +671,13 @@ pub async fn stop_capture(
 mod tests {
     use super::*;
     use scribademon::external::Endpoint;
+
+    #[test]
+    fn onboarding_speed_test_is_not_a_dictation() {
+        assert!(!is_dictation(true, true));
+        assert!(!is_dictation(false, false));
+        assert!(is_dictation(true, false));
+    }
 
     #[test]
     fn microphone_test_and_local_choice_never_select_external_speech() {

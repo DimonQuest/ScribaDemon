@@ -197,7 +197,14 @@ impl DraftStore {
             .map_err(|_| "store")
     }
 
-    pub fn save(&self, id: Option<i64>, title: &str, text: &str, now: i64) -> Result<i64> {
+    pub fn save(
+        &self,
+        id: Option<i64>,
+        title: &str,
+        text: &str,
+        expected_version: i64,
+        now: i64,
+    ) -> Result<i64> {
         self.expire(now)?;
         if title.len() > 1024 || text.len() > 2_000_000 {
             return Err("size");
@@ -209,15 +216,23 @@ impl DraftStore {
                 .0
                 .execute(
                     "UPDATE draft SET title = ?1, body = ?2, modified = ?3,
-                     version = version + 1 WHERE id = ?4",
-                    params![title, text, now, id],
+                     version = version + 1 WHERE id = ?4 AND version = ?5",
+                    params![title, text, now, id, expected_version],
                 )
                 .map_err(|_| "store")?;
-            return if modified == 1 {
-                Ok(id)
-            } else {
-                Err("expired")
-            };
+            if modified == 1 {
+                return Ok(id);
+            }
+            let exists: bool = self
+                .0
+                .query_row("SELECT 1 FROM draft WHERE id = ?1", [id], |_| Ok(()))
+                .optional()
+                .map_err(|_| "store")?
+                .is_some();
+            return Err(if exists { "conflict" } else { "expired" });
+        }
+        if expected_version != 0 {
+            return Err("version");
         }
         self.0
             .execute(
@@ -246,29 +261,51 @@ impl DraftStore {
             .map_err(|_| "store")
     }
 
-    /// Saves or updates the editable draft of an input place, creating it on
-    /// first use. Every manual save bumps the revision, which invalidates
-    /// bindings created earlier.
-    pub fn save_place(&self, place: &str, title: &str, text: &str, now: i64) -> Result<i64> {
+    /// Saves the editable draft of an input place only when it still has the
+    /// revision the caller read. Every successful save bumps the revision, so
+    /// a late fragment that appended meanwhile makes this save fail with
+    /// `conflict` instead of overwriting it. A missing draft is `deleted`
+    /// unless this is the first draft of a place that was never deleted.
+    pub fn save_place(
+        &self,
+        place: &str,
+        title: &str,
+        text: &str,
+        expected_version: i64,
+        now: i64,
+    ) -> Result<i64> {
         self.expire(now)?;
         if place.trim().is_empty() || place.len() > 512 || title.len() > 1024 || text.len() > 2_000_000 {
             return Err("size");
         }
+        if expected_version < 0 {
+            return Err("version");
+        }
         let title = dpapi(title.as_bytes(), true)?;
         let body = dpapi(text.as_bytes(), true)?;
         match self.place_row(place)? {
-            Some((id, _, _, _)) => {
+            Some((id, version, _, _)) => {
+                if version != expected_version {
+                    return Err("conflict");
+                }
                 let updated = self
                     .0
                     .execute(
                         "UPDATE draft SET title = ?1, body = ?2, modified = ?3,
-                         version = version + 1 WHERE id = ?4",
-                        params![title, body, now, id],
+                         version = version + 1 WHERE id = ?4 AND version = ?5",
+                        params![title, body, now, id, version],
                     )
                     .map_err(|_| "store")?;
-                (updated == 1).then_some(id).ok_or("expired")
+                if updated == 1 {
+                    Ok(id)
+                } else {
+                    Err("conflict")
+                }
             }
             None => {
+                if expected_version != 0 || self.tombstone(place)? != 0 {
+                    return Err("deleted");
+                }
                 self.0
                     .execute(
                         "INSERT INTO draft (title, body, modified, place) VALUES (?, ?, ?, ?)",
@@ -471,20 +508,30 @@ impl MemoryDrafts {
         self.deleted.get(place).copied().unwrap_or(0)
     }
 
-    pub fn save(&mut self, id: Option<i64>, title: &str, text: &str) -> Result<i64> {
+    pub fn save(
+        &mut self,
+        id: Option<i64>,
+        title: &str,
+        text: &str,
+        expected_version: i64,
+    ) -> Result<i64> {
         if title.len() > 1024 || text.len() > 2_000_000 {
             return Err("size");
         }
         if let Some(id) = id {
             return match self.rows.iter_mut().find(|row| row.id == id) {
-                Some(row) => {
+                Some(row) if row.version == expected_version => {
                     row.title = title.to_owned();
                     row.text = text.to_owned();
                     row.version += 1;
                     Ok(id)
                 }
+                Some(_) => Err("conflict"),
                 None => Err("expired"),
             };
+        }
+        if expected_version != 0 {
+            return Err("version");
         }
         let id = self.next;
         self.next -= 1;
@@ -498,7 +545,13 @@ impl MemoryDrafts {
         Ok(id)
     }
 
-    pub fn save_place(&mut self, place: &str, title: &str, text: &str) -> Result<i64> {
+    pub fn save_place(
+        &mut self,
+        place: &str,
+        title: &str,
+        text: &str,
+        expected_version: i64,
+    ) -> Result<i64> {
         if place.trim().is_empty()
             || place.len() > 512
             || title.len() > 1024
@@ -506,15 +559,24 @@ impl MemoryDrafts {
         {
             return Err("size");
         }
+        if expected_version < 0 {
+            return Err("version");
+        }
         match self.row_index(place) {
             Some(index) => {
                 let row = &mut self.rows[index];
+                if row.version != expected_version {
+                    return Err("conflict");
+                }
                 row.title = title.to_owned();
                 row.text = text.to_owned();
                 row.version += 1;
                 Ok(row.id)
             }
             None => {
+                if expected_version != 0 || self.stamp(place) != 0 {
+                    return Err("deleted");
+                }
                 let id = self.next;
                 self.next -= 1;
                 self.rows.push(Draft {

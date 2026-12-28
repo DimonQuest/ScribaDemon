@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { changeSetting } from "./settings";
-import type { UpdateStatus, UpdateView } from "./updates";
+import { updateErrorText, type UpdateStatus, type UpdateView } from "./updates";
 
 type Translate = (ru: string, en: string) => string;
 
 export type Updates = ReturnType<typeof useUpdates>;
+
+/** Tauri rejects with the fixed Rust error code; anything else is internal. */
+function codeOf(error: unknown): string {
+  const code = String(error);
+  return /^[a-z_]+$/.test(code) ? code : "internal";
+}
 
 /** State and actions for GitHub Releases update checks. */
 export function useUpdates(t: Translate) {
@@ -19,7 +25,7 @@ export function useUpdates(t: Translate) {
 
   async function check() {
     if (!isTauri()) {
-      setStatus({ state: "error", message: t("Проверка доступна только в приложении Windows.", "Checking is available only in the Windows app.") });
+      setStatus({ state: "error", code: "desktop_only" });
       return;
     }
     const id = ++generation.current;
@@ -29,7 +35,7 @@ export function useUpdates(t: Translate) {
       const result = await invoke<UpdateStatus>("update_check");
       if (id === generation.current) setStatus(result);
     } catch (error) {
-      if (id === generation.current) setStatus({ state: "error", message: String(error) });
+      if (id === generation.current) setStatus({ state: "error", code: codeOf(error) });
     }
   }
 
@@ -44,7 +50,7 @@ export function useUpdates(t: Translate) {
         if (checked) return check();
         setStatus({ state: "disabled" });
       })
-      .catch(error => setStatus({ state: "error", message: String(error) }));
+      .catch(error => setStatus({ state: "error", code: codeOf(error) }));
   }, []);
 
   async function toggle() {
@@ -54,7 +60,10 @@ export function useUpdates(t: Translate) {
     const result = await changeSetting(enabled, next => invoke("set_update_checks", { enabled: next }));
     setEnabled(result.value);
     if (result.error) {
-      setNotice(t("Не удалось сохранить настройку.", "Could not save the setting.") + " " + result.error);
+      setNotice(t(
+        `Не удалось сохранить настройку: ${updateErrorText(codeOf(result.error), t)}`,
+        `Could not save the setting: ${updateErrorText(codeOf(result.error), t)}`
+      ));
     } else if (result.value) {
       await check();
     } else {
@@ -73,7 +82,10 @@ export function useUpdates(t: Translate) {
       await invoke("install_update", { url: status.url, confirmed: true });
       setNotice(t("Установщик скачан и запущен. Завершите установку и перезапустите приложение.", "The installer was downloaded and started. Finish the installation and restart the app."));
     } catch (error) {
-      setNotice(t("Не удалось запустить установщик: ", "Could not start the installer: ") + String(error));
+      setNotice(t(
+        `Не удалось запустить установщик: ${updateErrorText(codeOf(error), t)}`,
+        `Could not start the installer: ${updateErrorText(codeOf(error), t)}`
+      ));
     } finally {
       setBusy(false);
     }
@@ -85,7 +97,10 @@ export function useUpdates(t: Translate) {
     try {
       await invoke("open_update_page", { url: status.url });
     } catch (error) {
-      setNotice(t("Не удалось открыть страницу выпуска: ", "Could not open the release page: ") + String(error));
+      setNotice(t(
+        `Не удалось открыть страницу выпуска: ${updateErrorText(codeOf(error), t)}`,
+        `Could not open the release page: ${updateErrorText(codeOf(error), t)}`
+      ));
     }
   }
 

@@ -27,19 +27,36 @@ export function PlaceDrafts({t, visible, snapshot, busy, canContinue, onContinue
   const [controller] = useState(() => placeDrafts({
     focused: () => invoke<string | null>("focused_place"),
     get: place => invoke<PlaceDraft | null>("place_draft", {place}),
-    save: (place, title, text) => invoke<number>("save_place_draft", {place, title, text}),
+    save: (place, title, text, expectedVersion) =>
+      invoke<number>("save_place_draft", {place, title, text, expectedVersion}),
     remove: place => invoke("delete_place_draft", {place}),
     insert: (place, text, confirm) => invoke<PlaceReceipt>("insert_place_draft", {place, text, confirm}),
     prepare: place => invoke<boolean>("prepare_place_draft", {place}),
     list: () => invoke<DraftList>("list_drafts").then(([, rows]) => rows)
   }, setState));
 
+  const [active, setActive] = useState(() =>
+    document.visibilityState === "visible" && document.hasFocus());
+
   useEffect(() => {
-    if (!desktop) return;
+    const update = () => setActive(document.visibilityState === "visible" && document.hasFocus());
+    update();
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!desktop || !active) return;
     void controller.sync().catch(() => {});
     const timer = window.setInterval(() => { void controller.sync().catch(() => {}); }, 700);
     return () => window.clearInterval(timer);
-  }, [desktop, controller]);
+  }, [desktop, active, controller]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -48,9 +65,10 @@ export function PlaceDrafts({t, visible, snapshot, busy, canContinue, onContinue
   }, [desktop, state.ambiguous, state.choices, controller]);
 
   useEffect(() => {
-    if (!desktop || snapshot.phase !== "off" || snapshot.session === undefined) return;
+    if (!desktop || snapshot.phase !== "off") return;
+    if (snapshot.session === undefined && !snapshot.saved) return;
     void controller.refresh().catch(() => {});
-  }, [desktop, snapshot.phase, snapshot.session, controller]);
+  }, [desktop, snapshot.phase, snapshot.session, snapshot.saved, controller]);
 
   const text = state.draft?.text;
   useEffect(() => {
@@ -139,6 +157,16 @@ export function PlaceDrafts({t, visible, snapshot, busy, canContinue, onContinue
           <small role="status">{t("Сохранено.", "Saved.")}</small>}
         {state.status === "error" &&
           <small role="alert">{t("Не удалось сохранить черновик.", "Could not save the draft.")}</small>}
+        {state.status === "conflict" && <>
+          <small role="alert">{state.conflict === "deleted"
+            ? t("Черновик этого места уже удалён. Сохранение не выполнено — загрузите состояние заново.",
+                "This place draft was deleted. The save was not applied — reload the current state.")
+            : t("Черновик этого места изменён в другом месте (например, поздним фрагментом). Сохранение не выполнено — загрузите новую версию.",
+                "This place draft changed elsewhere (for example a late fragment appended). The save was not applied — reload the latest version.")}</small>
+          <button onClick={() => void controller.reload().catch(() => {})}>
+            {t("Загрузить последнюю версию", "Reload latest")}
+          </button>
+        </>}
       </div>
     </>}
     {state.receipt === "confirm" && <>

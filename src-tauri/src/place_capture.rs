@@ -94,9 +94,12 @@ fn capture(focus: HWND, active: HWND, process: u32) -> Option<Automation> {
     let root = unsafe { automation.ElementFromHandle(active) }.ok()?;
     let walker = unsafe { automation.ControlViewWalker() }.ok()?;
 
-    // Nearest element (the field itself or an ancestor) that names a chat, tab
-    // or document.
+    // Nearest element (the field itself or an ancestor) that names a chat or
+    // tab. A Document is remembered but not returned yet: web chats and
+    // browser tabs live inside a Document, and the selected chat/tab of the
+    // window is a narrower context than the page itself.
     let mut current = focus;
+    let mut document: Option<String> = None;
     for _ in 0..=MAX_ANCESTORS {
         let control_type = unsafe { current.CurrentControlType() }.ok()?;
         if control_type == UIA_WindowControlTypeId {
@@ -118,7 +121,8 @@ fn capture(focus: HWND, active: HWND, process: u32) -> Option<Automation> {
                     // the classifier prefers a distinguishing window title.
                     // Still verify the browser/multi-tab uniqueness through the
                     // selected tab, because a web page lives in a tab too.
-                    return Some(document_context(&automation, &root, &name));
+                    document = Some(name);
+                    break;
                 }
                 return Some(verify_unique(&automation, &root, &current, kind, &name));
             }
@@ -126,12 +130,40 @@ fn capture(focus: HWND, active: HWND, process: u32) -> Option<Automation> {
         current = unsafe { walker.GetParentElement(&current) }.ok()?;
     }
 
-    // No context around the field itself: look for the selected tab or the
-    // selected chat/list item of the window (Telegram, Slack, browser tabs).
-    match selected_context(&automation, &root) {
-        Err(()) => Some(Automation::Unavailable),
-        Ok(Some(automation)) => Some(automation),
-        Ok(None) => Some(Automation::NoContext),
+    // Look for the selected tab or the selected chat/list item of the window
+    // first; an in-page chat or browser tab inside a Document is this narrow
+    // context. Only a genuinely document-level window falls back to the
+    // Document name.
+    match resolve_order(document, selected_context(&automation, &root)) {
+        Resolved::Unavailable => Some(Automation::Unavailable),
+        Resolved::None => Some(Automation::NoContext),
+        Resolved::Selected(automation) => Some(automation),
+        Resolved::Document(name) => Some(document_context(&automation, &root, &name)),
+    }
+}
+
+/// Pure ordering of the two context sources: a selected chat/tab always beats
+/// a Document ancestor, while a Document still beats "no context" and an
+/// accessibility failure.
+#[derive(Debug, PartialEq, Eq)]
+enum Resolved {
+    Unavailable,
+    None,
+    Selected(Automation),
+    Document(String),
+}
+
+fn resolve_order(document: Option<String>, selected: Result<Option<Automation>, ()>) -> Resolved {
+    match document {
+        Some(name) => match selected {
+            Ok(Some(automation)) => Resolved::Selected(automation),
+            _ => Resolved::Document(name),
+        },
+        None => match selected {
+            Err(()) => Resolved::Unavailable,
+            Ok(Some(automation)) => Resolved::Selected(automation),
+            Ok(None) => Resolved::None,
+        },
     }
 }
 
@@ -384,4 +416,35 @@ fn selected_context(
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_order, Resolved};
+    use scribademon::place::{Automation, Context, ContextKind};
+
+    #[test]
+    fn a_selected_chat_inside_a_document_beats_the_document() {
+        let chat = Automation::Found(Context {
+            kind: ContextKind::Chat,
+            title: "Alice".into(),
+            resource: None,
+        });
+        assert_eq!(
+            resolve_order(Some("Messages".into()), Ok(Some(chat.clone()))),
+            Resolved::Selected(chat)
+        );
+        // A plain document with no selected chat/tab still names the place.
+        assert_eq!(
+            resolve_order(Some("notes.txt".into()), Ok(None)),
+            Resolved::Document("notes.txt".into())
+        );
+        assert_eq!(resolve_order(None, Ok(None)), Resolved::None);
+        assert_eq!(resolve_order(None, Err(())), Resolved::Unavailable);
+        // A failing lookup does not discard a known Document name.
+        assert_eq!(
+            resolve_order(Some("notes.txt".into()), Err(())),
+            Resolved::Document("notes.txt".into())
+        );
+    }
 }

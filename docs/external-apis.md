@@ -11,7 +11,7 @@
 | Улучшение текста | `POST {адрес}/chat/completions` | только текст после словаря |
 | Проверка подключения | `GET {адрес}/models` | ничего, кроме заголовка авторизации |
 
-Формат запросов соответствует OpenAI-совместимому API. Адрес можно указывать с версией (`http://127.0.0.1:1234/v1`) или без неё (`http://127.0.0.1:1234`): адрес без пути автоматически получает `/v1`. Если используется шлюз с собственным префиксом, укажите полный путь, например `https://gateway.example/openai/v1`.
+Формат запросов соответствует OpenAI-совместимому API. Адрес можно указывать с версией (`http://127.0.0.1:1234/v1`) или без неё (`http://127.0.0.1:1234`): адрес без пути автоматически получает `/v1`. Если используется шлюз с собственным префиксом, укажите полный путь, например `https://gateway.example/openai/v1`. Удалённый сервис обязан использовать `https://`, иначе ключ, аудио и текст пошли бы по сети открыто; `http://` разрешён только для локальных адресов `127.0.0.1`, `localhost` и `[::1]`.
 
 | Сервис | Поддерживаемые операции |
 |---|---|
@@ -65,7 +65,7 @@ By default speech recognition, translation and text enhancement run locally. On 
 | Text enhancement | `POST {address}/chat/completions` | text after dictionary replacements only |
 | Connection probe | `GET {address}/models` | nothing but the authorization header |
 
-The requests follow the OpenAI-compatible API. The address may include the version (`http://127.0.0.1:1234/v1`) or omit it (`http://127.0.0.1:1234`): a bare address without a path gets `/v1` appended automatically. For a gateway with its own prefix, enter the full path, for example `https://gateway.example/openai/v1`.
+The requests follow the OpenAI-compatible API. The address may include the version (`http://127.0.0.1:1234/v1`) or omit it (`http://127.0.0.1:1234`): a bare address without a path gets `/v1` appended automatically. For a gateway with its own prefix, enter the full path, for example `https://gateway.example/openai/v1`. A remote service must use `https://`; plain `http://` would expose the key, audio and text in transit and is allowed only for local addresses `127.0.0.1`, `localhost` and `[::1]`.
 
 | Service | Supported operations |
 |---|---|

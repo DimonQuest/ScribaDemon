@@ -71,7 +71,11 @@ fn local_configuration_never_calls_the_transport() {
     assert!(fake.requests.borrow().is_empty());
     assert_eq!(
         text_answer(Err(Failure::Local), "source"),
-        ("source".to_owned(), "unavailable", false)
+        TextAnswer {
+            text: "source".to_owned(),
+            status: "unavailable",
+            translated: false,
+        }
     );
 }
 
@@ -130,11 +134,11 @@ fn failure_codes_never_carry_the_key() {
     let mut unauthorized = Fake::ok(&format!("{{\"error\":\"{key}\"}}"));
     unauthorized.status = 401;
     let result = text_call(&endpoint, "s", "t", &unauthorized);
-    let (_, status, _) = text_answer(result.clone(), "source");
-    assert!(!status.contains(key));
+    let answer = text_answer(result.clone(), "source");
+    assert!(!answer.status.contains(key));
     assert_eq!(format!("{}", result.unwrap_err()), "external_auth");
-    let (_, status, _) = text_answer(Err(Failure::Network), "source");
-    assert_eq!(status, "external_network");
+    let answer = text_answer(Err(Failure::Network), "source");
+    assert_eq!(answer.status, "external_network");
 }
 
 #[test]
@@ -143,11 +147,10 @@ fn failed_external_translation_keeps_the_source_text() {
     let mut failing = Fake::ok("unavailable");
     failing.status = 503;
     let original = "исходный текст";
-    let (text, status, translated) =
-        text_answer(text_call(&endpoint, "s", original, &failing), original);
-    assert_eq!(text, original);
-    assert_eq!(status, "external_http");
-    assert!(!translated);
+    let answer = text_answer(text_call(&endpoint, "s", original, &failing), original);
+    assert_eq!(answer.text, original);
+    assert_eq!(answer.status, "external_http");
+    assert!(!answer.translated);
     // The configured provider was the only one consulted: no local fallback.
     assert_eq!(failing.requests.borrow().len(), 1);
 }
@@ -433,12 +436,21 @@ fn invalid_external_configuration_never_reaches_the_transport() {
             model: "m".to_owned(),
             key: String::new(),
         },
+        external("http://example.com/v1", "m", "sk-secret"),
+        external("http://192.168.1.5/v1", "m", "sk-secret"),
+        external("http://127.0.0.1.evil.test/v1", "m", "sk-secret"),
+        external("http://localhost.evil.test/v1", "m", "sk-secret"),
+        external("http://[::1].evil.test/v1", "m", "sk-secret"),
+        external("http://user@127.0.0.1/v1", "m", "sk-secret"),
+        external("https://user@gateway.example/v1", "m", "sk-secret"),
     ];
     for endpoint in invalid {
         let fake = Fake::ok("{}");
         assert_eq!(
             text_call(&endpoint, "system", "text", &fake),
-            Err(Failure::Config)
+            Err(Failure::Config),
+            "address {} must be rejected",
+            endpoint.base_url
         );
         assert_eq!(
             speech_call(&endpoint, b"wav", None, &fake),
@@ -448,6 +460,47 @@ fn invalid_external_configuration_never_reaches_the_transport() {
         assert!(fake.requests.borrow().is_empty());
         assert_eq!(Failure::Config.code(), "external_config");
     }
+}
+
+#[test]
+fn plain_http_is_allowed_only_on_loopback_hosts() {
+    for base in [
+        "http://127.0.0.1:1234/v1",
+        "http://localhost:11434/v1",
+        "http://[::1]:1234/v1",
+        "https://gateway.example/openai/v1",
+    ] {
+        let endpoint = external(base, "m", "sk-secret");
+        assert_eq!(validate_endpoint(&endpoint), Ok(()), "{base} must be valid");
+    }
+    for base in [
+        "http://example.com/v1",
+        "http://10.0.0.1/v1",
+        "http://localhost:1234.evil/v1",
+        "http://[::2]:1234/v1",
+        "http://127.0.0.1@evil.test/v1",
+    ] {
+        let endpoint = external(base, "m", "sk-secret");
+        assert_eq!(
+            validate_endpoint(&endpoint),
+            Err(Failure::Config),
+            "{base} must be rejected"
+        );
+    }
+    // A plain-HTTP remote configuration is also rejected when saving settings.
+    let input = SettingsInput {
+        translation: EndpointInput {
+            external: true,
+            base_url: "http://gateway.example/v1".to_owned(),
+            model: "m".to_owned(),
+            key: Some("sk-secret".to_owned()),
+        },
+        ..SettingsInput::default()
+    };
+    assert_eq!(
+        input.apply(&Settings::default()),
+        Err(Failure::Config)
+    );
 }
 
 #[test]

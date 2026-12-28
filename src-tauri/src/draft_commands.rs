@@ -1,21 +1,11 @@
 use scribademon::drafts::{Draft, DraftStore, MemoryDrafts};
-use std::{
-    sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use scribademon::unix_now;
+use std::sync::Mutex;
 use tauri::State;
 
 pub type Drafts = Mutex<DraftStore>;
 /// Incognito drafts: memory only, managed alongside the encrypted store.
 pub type SessionDrafts = Mutex<MemoryDrafts>;
-
-pub(crate) fn now() -> Result<i64, &'static str> {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| "clock")?
-        .as_secs();
-    seconds.try_into().map_err(|_| "clock")
-}
 
 pub(crate) fn incognito(history: &crate::history_commands::History) -> Result<bool, &'static str> {
     Ok(history.lock().map_err(|_| "store")?.privacy()?.incognito)
@@ -27,7 +17,7 @@ pub fn list_drafts(
     session: State<'_, SessionDrafts>,
 ) -> Result<(u16, Vec<Draft>), &'static str> {
     let mut rows = session.lock().map_err(|_| "store")?.list();
-    rows.extend(store.lock().map_err(|_| "store")?.list(now()?)?);
+    rows.extend(store.lock().map_err(|_| "store")?.list(unix_now()?)?);
     let retention = store.lock().map_err(|_| "store")?.retention()?;
     Ok((retention, rows))
 }
@@ -40,6 +30,7 @@ pub fn save_draft(
     id: Option<i64>,
     title: String,
     text: String,
+    expected_version: i64,
 ) -> Result<i64, &'static str> {
     if incognito(&history)? {
         // Incognito never writes to disk: edits to an existing on-disk draft
@@ -47,9 +38,15 @@ pub fn save_draft(
         if id.is_some_and(|id| id > 0) {
             return Err("incognito");
         }
-        return session.lock().map_err(|_| "store")?.save(id, &title, &text);
+        return session
+            .lock()
+            .map_err(|_| "store")?
+            .save(id, &title, &text, expected_version);
     }
-    store.lock().map_err(|_| "store")?.save(id, &title, &text, now()?)
+    store
+        .lock()
+        .map_err(|_| "store")?
+        .save(id, &title, &text, expected_version, unix_now()?)
 }
 
 #[tauri::command]
@@ -68,7 +65,7 @@ pub fn delete_draft(
 pub fn draft_retention(store: State<'_, Drafts>, days: u16) -> Result<(), &'static str> {
     let store = store.lock().map_err(|_| "store")?;
     store.set_retention(days)?;
-    store.list(now()?).map(|_| ())
+    store.list(unix_now()?).map(|_| ())
 }
 
 fn valid_place(place: &str) -> Result<(), &'static str> {
@@ -91,7 +88,7 @@ pub fn place_draft(
         // the encrypted on-disk copy.
         return Ok(session.lock().map_err(|_| "store")?.place_draft(&place));
     }
-    store.lock().map_err(|_| "store")?.place_draft(&place, now()?)
+    store.lock().map_err(|_| "store")?.place_draft(&place, unix_now()?)
 }
 
 #[tauri::command]
@@ -102,18 +99,19 @@ pub fn save_place_draft(
     place: String,
     title: String,
     text: String,
+    expected_version: i64,
 ) -> Result<i64, &'static str> {
     valid_place(&place)?;
     if incognito(&history)? {
         return session
             .lock()
             .map_err(|_| "store")?
-            .save_place(&place, &title, &text);
+            .save_place(&place, &title, &text, expected_version);
     }
     store
         .lock()
         .map_err(|_| "store")?
-        .save_place(&place, &title, &text, now()?)
+        .save_place(&place, &title, &text, expected_version, unix_now()?)
 }
 
 #[tauri::command]

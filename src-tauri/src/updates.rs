@@ -121,6 +121,29 @@ pub enum Decision {
     Invalid,
 }
 
+/// Fixed machine-readable error codes for updates. The frontend maps these to
+/// localized text so no English diagnostics leak into the Russian UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    Unauthorized,
+    NotFound,
+    Http,
+    Offline,
+    ResponseTooLarge,
+    InvalidUrl,
+    InvalidResponse,
+    InvalidEncoding,
+    UnsupportedRelease,
+    ConfirmationRequired,
+    UntrustedInstaller,
+    NotInstaller,
+    InsecureUrl,
+    Io,
+    Shell,
+    Internal,
+}
+
 /// Result of a check, ready to be sent to the user interface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -134,7 +157,9 @@ pub enum Status {
     },
     Offline,
     Error {
-        message: String,
+        code: ErrorCode,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        status: Option<u16>,
     },
 }
 
@@ -229,16 +254,16 @@ pub fn is_trusted_installer_url(url: &str) -> bool {
 
 /// Validates the explicit-consent contract before anything is downloaded or
 /// started. Returns the sanitized installer file name.
-pub fn prepare_install(confirmed: bool, url: &str) -> Result<String, String> {
+pub fn prepare_install(confirmed: bool, url: &str) -> Result<String, ErrorCode> {
     if !confirmed {
-        return Err("installation requires explicit confirmation".into());
+        return Err(ErrorCode::ConfirmationRequired);
     }
     if !is_trusted_installer_url(url) {
-        return Err("refusing to install an asset outside GitHub Releases".into());
+        return Err(ErrorCode::UntrustedInstaller);
     }
     let name = installer_file_name(url);
     if !name.to_ascii_lowercase().ends_with(".exe") {
-        return Err("the release asset is not a Windows installer".into());
+        return Err(ErrorCode::NotInstaller);
     }
     Ok(name)
 }
@@ -252,14 +277,16 @@ pub enum NetError {
     /// The server answered with a non-2xx status.
     Http(u16),
     /// The response could not be used.
-    Protocol(String),
+    Protocol(ErrorCode),
 }
 
-pub fn net_error_message(error: NetError) -> String {
+fn net_error_code(error: &NetError) -> ErrorCode {
     match error {
-        NetError::Offline(reason) => format!("offline: {reason}"),
-        NetError::Http(code) => format!("HTTP {code}"),
-        NetError::Protocol(message) => message,
+        NetError::Offline(_) => ErrorCode::Offline,
+        NetError::Http(401) | NetError::Http(403) => ErrorCode::Unauthorized,
+        NetError::Http(404) => ErrorCode::NotFound,
+        NetError::Http(_) => ErrorCode::Http,
+        NetError::Protocol(code) => *code,
     }
 }
 
@@ -272,16 +299,20 @@ pub fn status_from_error(error: NetError) -> Status {
             Status::Offline
         }
         NetError::Http(401) | NetError::Http(403) => Status::Error {
-            message: "unauthorized or rate limited: a private repository needs a read-only token"
-                .into(),
+            code: ErrorCode::Unauthorized,
+            status: None,
         },
         NetError::Http(404) => Status::Error {
-            message:
-                "release feed not found: the repository may be private or have no published release"
-                    .into(),
+            code: ErrorCode::NotFound,
+            status: None,
         },
-        other => Status::Error {
-            message: net_error_message(other),
+        NetError::Http(status) => Status::Error {
+            code: ErrorCode::Http,
+            status: Some(status),
+        },
+        NetError::Protocol(code) => Status::Error {
+            code,
+            status: None,
         },
     }
 }
@@ -312,14 +343,14 @@ fn parse_url(url: &str) -> Result<(bool, String, u16, String), NetError> {
     } else if let Some(rest) = url.strip_prefix("http://") {
         (false, rest)
     } else {
-        return Err(NetError::Protocol("unsupported url scheme".into()));
+        return Err(NetError::Protocol(ErrorCode::InvalidUrl));
     };
     let (authority, path) = match rest.find('/') {
         Some(index) => (&rest[..index], &rest[index..]),
         None => (rest, "/"),
     };
     if authority.is_empty() {
-        return Err(NetError::Protocol("missing host".into()));
+        return Err(NetError::Protocol(ErrorCode::InvalidUrl));
     }
     let (host, port) = match authority.rsplit_once(':') {
         Some((host, port))
@@ -327,7 +358,7 @@ fn parse_url(url: &str) -> Result<(bool, String, u16, String), NetError> {
         {
             let port = port
                 .parse::<u16>()
-                .map_err(|_| NetError::Protocol("invalid port".into()))?;
+                .map_err(|_| NetError::Protocol(ErrorCode::InvalidUrl))?;
             (host, port)
         }
         _ => (authority, if secure { 443 } else { 80 }),
@@ -444,14 +475,14 @@ fn http_get(url: &str, token: Option<&str>, limit: usize) -> Result<Vec<u8>, Net
             chunk.truncate(read as usize);
             body.extend_from_slice(&chunk);
             if body.len() > limit {
-                return Err(NetError::Protocol("response is too large".into()));
+                return Err(NetError::Protocol(ErrorCode::ResponseTooLarge));
             }
         }
         Ok(body)
     }
 }
 
-fn shell_execute(target: &str) -> Result<(), String> {
+fn shell_execute(target: &str) -> Result<(), ErrorCode> {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 
     let file = wide(target);
@@ -467,7 +498,7 @@ fn shell_execute(target: &str) -> Result<(), String> {
         )
     };
     if code.is_null() || code as usize <= 32 {
-        Err(format!("ShellExecute failed with code {}", code as usize))
+        Err(ErrorCode::Shell)
     } else {
         Ok(())
     }
@@ -475,29 +506,29 @@ fn shell_execute(target: &str) -> Result<(), String> {
 
 /// Opens a release page in the default browser (used when no installer asset
 /// exists). Only http(s) URLs are accepted.
-pub fn open_url(url: &str) -> Result<(), String> {
+pub fn open_url(url: &str) -> Result<(), ErrorCode> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("refusing to open an unsupported url".into());
+        return Err(ErrorCode::InvalidUrl);
     }
     shell_execute(url)
 }
 
 /// Starts the downloaded installer interactively. NSIS runs its own UI, so the
 /// installation is never silent; the user confirmed it in the UI beforehand.
-pub fn run_installer(path: &Path) -> Result<(), String> {
+pub fn run_installer(path: &Path) -> Result<(), ErrorCode> {
     shell_execute(&path.to_string_lossy())
 }
 
 /// Downloads a release asset to `dest` after the user gave consent.
-pub fn download(url: &str, token: Option<&str>, dest: &Path) -> Result<(), String> {
+pub fn download(url: &str, token: Option<&str>, dest: &Path) -> Result<(), ErrorCode> {
     if !url.starts_with("https://") {
-        return Err("refusing to download from an insecure url".into());
+        return Err(ErrorCode::InsecureUrl);
     }
-    let body = http_get(url, token, MAX_INSTALLER_BYTES).map_err(net_error_message)?;
+    let body = http_get(url, token, MAX_INSTALLER_BYTES).map_err(|error| net_error_code(&error))?;
     if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(parent).map_err(|_| ErrorCode::Io)?;
     }
-    std::fs::write(dest, body).map_err(|e| e.to_string())
+    std::fs::write(dest, body).map_err(|_| ErrorCode::Io)
 }
 
 /// Repository used for the check: [`DEFAULT_REPO`] unless the deployment set
@@ -549,11 +580,13 @@ pub fn check(current: &str, enabled: bool) -> Status {
                     installer,
                 },
                 Decision::Invalid => Status::Error {
-                    message: "unsupported release payload".into(),
+                    code: ErrorCode::UnsupportedRelease,
+                    status: None,
                 },
             },
             Err(_) => Status::Error {
-                message: "response is not utf-8".into(),
+                code: ErrorCode::InvalidEncoding,
+                status: None,
             },
         },
         Err(error) => status_from_error(error),

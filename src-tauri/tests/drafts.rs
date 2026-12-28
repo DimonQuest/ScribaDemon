@@ -21,9 +21,9 @@ fn restores_edits_without_plaintext_and_ignores_stale_updates_after_deletion() {
     let title = "my private note";
     let id = {
         let store = DraftStore::open(&path).unwrap();
-        let id = store.save(None, title, source, 10).unwrap();
+        let id = store.save(None, title, source, 0, 10).unwrap();
         store
-            .save(Some(id), title, "edited-private-content", 11)
+            .save(Some(id), title, "edited-private-content", 0, 11)
             .unwrap();
         id
     };
@@ -36,7 +36,7 @@ fn restores_edits_without_plaintext_and_ignores_stale_updates_after_deletion() {
     let store = DraftStore::open(&path).unwrap();
     assert_eq!(store.list(12).unwrap()[0].text, "edited-private-content");
     store.delete(id).unwrap();
-    assert!(store.save(Some(id), title, "late text", 13).is_err());
+    assert!(store.save(Some(id), title, "late text", 0, 13).is_err());
     assert!(store.list(13).unwrap().is_empty());
 }
 
@@ -46,8 +46,8 @@ fn keeps_a_separate_editable_draft_per_input_place() {
     let path = temp.path().join("drafts.sqlite");
     {
         let store = DraftStore::open(&path).unwrap();
-        store.save_place("telegram", "", "привет", 10).unwrap();
-        store.save_place("browser", "", "hello", 11).unwrap();
+        store.save_place("telegram", "", "привет", 0, 10).unwrap();
+        store.save_place("browser", "", "hello", 0, 11).unwrap();
         assert_eq!(
             store.place_draft("telegram", 12).unwrap().unwrap().text,
             "привет"
@@ -57,7 +57,7 @@ fn keeps_a_separate_editable_draft_per_input_place() {
             "hello"
         );
         // Manual editing keeps the same place draft instead of creating a second one.
-        let id = store.save_place("telegram", "", "привет, как дела", 13).unwrap();
+        let id = store.save_place("telegram", "", "привет, как дела", 0, 13).unwrap();
         assert_eq!(store.place_draft("telegram", 14).unwrap().unwrap().id, id);
         assert_eq!(store.list(14).unwrap().len(), 2);
     }
@@ -73,10 +73,10 @@ fn keeps_a_separate_editable_draft_per_input_place() {
 fn late_fragment_finishes_only_into_the_original_place_draft() {
     let temp = scratch();
     let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
-    store.save_place("telegram", "", "привет", 10).unwrap();
+    store.save_place("telegram", "", "привет", 0, 10).unwrap();
     let binding = store.bind("telegram", 11).unwrap();
     // A second dictation completes in another place while the first is late.
-    store.save_place("browser", "", "hello", 12).unwrap();
+    store.save_place("browser", "", "hello", 0, 12).unwrap();
     assert_eq!(
         store.finish(&binding, "как дела", 13).unwrap(),
         store.place_draft("telegram", 14).unwrap().unwrap().id
@@ -96,7 +96,7 @@ fn late_fragment_never_resurrects_a_deleted_place_draft() {
     let temp = scratch();
     let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
     let binding = store.bind("telegram", 10).unwrap();
-    store.save_place("telegram", "", "привет", 11).unwrap();
+    store.save_place("telegram", "", "привет", 0, 11).unwrap();
     store.delete_place("telegram").unwrap();
     assert_eq!(store.finish(&binding, "поздний фрагмент", 12), Err("deleted"));
     assert!(store.place_draft("telegram", 13).unwrap().is_none());
@@ -106,10 +106,10 @@ fn late_fragment_never_resurrects_a_deleted_place_draft() {
 fn late_fragment_never_overwrites_manual_edits() {
     let temp = scratch();
     let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
-    store.save_place("telegram", "", "привет", 10).unwrap();
+    store.save_place("telegram", "", "привет", 0, 10).unwrap();
     let binding = store.bind("telegram", 11).unwrap();
     store
-        .save_place("telegram", "", "привет, отредактировано вручную", 12)
+        .save_place("telegram", "", "привет, отредактировано вручную", 0, 12)
         .unwrap();
     assert_eq!(store.finish(&binding, "поздний фрагмент", 13), Err("stale"));
     assert_eq!(
@@ -144,11 +144,11 @@ fn binding_without_a_draft_creates_it_and_binds_later_finishes() {
 fn manual_save_of_a_place_draft_blocks_the_late_fragment() {
     let temp = scratch();
     let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
-    let id = store.save_place("telegram", "", "привет", 10).unwrap();
+    let id = store.save_place("telegram", "", "привет", 0, 10).unwrap();
     let binding = store.bind("telegram", 11).unwrap();
     // Editing through the general drafts UI bumps the same revision.
     store
-        .save(Some(id), "", "привет, правка", 12)
+        .save(Some(id), "", "привет, правка", 0, 12)
         .unwrap();
     assert_eq!(store.finish(&binding, "поздно", 13), Err("stale"));
     assert_eq!(
@@ -167,7 +167,7 @@ fn deleting_a_place_draft_created_after_binding_never_resurrects_it() {
     let temp = scratch();
     let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
     let binding = store.bind_labeled("telegram", "telegram.exe — Telegram", 10).unwrap();
-    store.save_place("telegram", "label", "привет", 11).unwrap();
+    store.save_place("telegram", "label", "привет", 0, 11).unwrap();
     store.delete_place("telegram").unwrap();
     assert_eq!(store.finish(&binding, "поздний фрагмент", 12), Err("deleted"));
     // A fresh binding after the deletion may still create the next draft.
@@ -208,7 +208,7 @@ fn binding_without_a_draft_does_not_survive_expiry_or_restart_after_deletion() {
     let binding = {
         let store = DraftStore::open(&path).unwrap();
         let binding = store.bind("telegram", 10).unwrap();
-        store.save_place("telegram", "", "привет", 11).unwrap();
+        store.save_place("telegram", "", "привет", 0, 11).unwrap();
         store.set_retention(1).unwrap();
         // Expiring the place draft must also count as a deletion.
         assert!(store.place_draft("telegram", 11 + 86_400).unwrap().is_none());
@@ -223,7 +223,7 @@ fn binding_without_a_draft_does_not_survive_expiry_or_restart_after_deletion() {
 fn retention_expires_place_drafts_too() {
     let temp = scratch();
     let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
-    store.save_place("telegram", "", "привет", 100).unwrap();
+    store.save_place("telegram", "", "привет", 0, 100).unwrap();
     store.set_retention(1).unwrap();
     assert!(store.place_draft("telegram", 100 + 86_400).unwrap().is_none());
     assert!(store.list(100 + 86_400).unwrap().is_empty());
@@ -233,7 +233,7 @@ fn retention_expires_place_drafts_too() {
 fn enforces_retention_without_restoring_deleted_content() {
     let temp = scratch();
     let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
-    store.save(None, "", "previous words", 100).unwrap();
+    store.save(None, "", "previous words", 0, 100).unwrap();
     assert_eq!(store.list(101).unwrap()[0].title, "");
     store.set_retention(1).unwrap();
     assert!(store.list(100 + 86_400).unwrap().is_empty());
@@ -248,9 +248,11 @@ fn incognito_drafts_stay_in_memory_and_leave_no_plaintext_on_disk() {
     let disk = DraftStore::open(&path).unwrap();
     let mut memory = MemoryDrafts::new();
 
-    let id = memory.save(None, "incognito note", "secret-utterance").unwrap();
+    let id = memory.save(None, "incognito note", "secret-utterance", 0).unwrap();
     assert!(id < 0, "memory drafts must not share ids with the store");
-    memory.save(Some(id), "incognito note", "edited-secret").unwrap();
+    memory
+        .save(Some(id), "incognito note", "edited-secret", 0)
+        .unwrap();
     assert_eq!(memory.list()[0].text, "edited-secret");
     assert!(disk.list(0).unwrap().is_empty());
 
@@ -264,9 +266,9 @@ fn incognito_drafts_stay_in_memory_and_leave_no_plaintext_on_disk() {
 
     memory.delete(id).unwrap();
     assert!(memory.list().is_empty());
-    assert!(memory.save(Some(id), "", "late text").is_err());
-    assert!(memory.save(None, "", &"x".repeat(2_000_001)).is_err());
-    assert!(memory.save(None, &"t".repeat(1025), "ok").is_err());
+    assert!(memory.save(Some(id), "", "late text", 0).is_err());
+    assert!(memory.save(None, "", &"x".repeat(2_000_001), 0).is_err());
+    assert!(memory.save(None, &"t".repeat(1025), "ok", 0).is_err());
 }
 
 #[test]
@@ -277,7 +279,7 @@ fn incognito_place_drafts_live_in_memory_with_the_same_late_result_rules() {
     let mut memory = MemoryDrafts::new();
 
     let id = memory
-        .save_place("telegram", "telegram.exe — Telegram", "привет")
+        .save_place("telegram", "telegram.exe — Telegram", "привет", 0)
         .unwrap();
     assert!(id < 0);
     assert!(disk.place_draft("telegram", 10).unwrap().is_none());
@@ -307,13 +309,93 @@ fn incognito_place_drafts_live_in_memory_with_the_same_late_result_rules() {
 }
 
 #[test]
+fn checked_saves_never_overwrite_a_newer_revision_or_resurrect_a_deleted_draft() {
+    let temp = scratch();
+    let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
+    let id = store.save_place("telegram", "", "первая", 0, 10).unwrap();
+    // A second writer still holding revision 0 must fail instead of replacing
+    // the revision-1 text produced by the first save (or a late fragment).
+    store.finish(&store.bind("telegram", 11).unwrap(), "фрагмент", 12).unwrap();
+    assert_eq!(store.save_place("telegram", "", "старая правка", 0, 13), Err("conflict"));
+    assert_eq!(
+        store.place_draft("telegram", 14).unwrap().unwrap().text,
+        "первая фрагмент"
+    );
+    let current = store.place_draft("telegram", 14).unwrap().unwrap();
+    assert_eq!(current.id, id);
+    // A save with the current revision succeeds and bumps it again.
+    assert_eq!(
+        store.save_place("telegram", "", "осознанная правка", current.version, 15),
+        Ok(id)
+    );
+    assert_eq!(
+        store.place_draft("telegram", 16).unwrap().unwrap().text,
+        "осознанная правка"
+    );
+    // A stale save after deletion reports `deleted` and never creates a row.
+    store.delete_place("telegram").unwrap();
+    assert_eq!(store.save_place("telegram", "", "воскрешение", 0, 17), Err("deleted"));
+    assert!(store.place_draft("telegram", 18).unwrap().is_none());
+
+    // The same rules hold for the incognito memory store.
+    let mut memory = MemoryDrafts::new();
+    let memory_id = memory
+        .save_place("telegram", "", "первая", 0)
+        .unwrap();
+    memory.finish(&memory.bind("telegram"), "фрагмент").unwrap();
+    assert_eq!(
+        memory.save_place("telegram", "", "старая правка", 0),
+        Err("conflict")
+    );
+    assert_eq!(
+        memory.place_draft("telegram").unwrap().text,
+        "первая фрагмент"
+    );
+    let current = memory.place_draft("telegram").unwrap();
+    assert_eq!(current.id, memory_id);
+    assert_eq!(
+        memory.save_place("telegram", "", "осознанная правка", current.version),
+        Ok(memory_id)
+    );
+    memory.delete_place("telegram").unwrap();
+    assert_eq!(
+        memory.save_place("telegram", "", "воскрешение", 0),
+        Err("deleted")
+    );
+    assert!(memory.place_draft("telegram").is_none());
+}
+
+#[test]
+fn disk_and_memory_general_drafts_reject_a_stale_version() {
+    let temp = scratch();
+    let store = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
+    let id = store.save(None, "", "черновик", 0, 10).unwrap();
+    store.save(Some(id), "", "первая правка", 0, 11).unwrap();
+    assert_eq!(store.save(Some(id), "", "старая правка", 0, 12), Err("conflict"));
+    assert_eq!(store.list(13).unwrap()[0].text, "первая правка");
+    assert_eq!(store.save(Some(id), "", "вторая правка", 1, 14), Ok(id));
+    assert_eq!(store.list(15).unwrap()[0].text, "вторая правка");
+
+    let mut memory = MemoryDrafts::new();
+    let memory_id = memory.save(None, "", "черновик", 0).unwrap();
+    memory
+        .save(Some(memory_id), "", "первая правка", 0)
+        .unwrap();
+    assert_eq!(
+        memory.save(Some(memory_id), "", "старая правка", 0),
+        Err("conflict")
+    );
+    assert_eq!(memory.list()[0].text, "первая правка");
+}
+
+#[test]
 fn disk_and_memory_place_drafts_do_not_mix_bindings() {
     let temp = scratch();
     let disk = DraftStore::open(&temp.path().join("drafts.sqlite")).unwrap();
     let mut memory = MemoryDrafts::new();
-    disk.save_place("telegram", "", "disk text", 10).unwrap();
+    disk.save_place("telegram", "", "disk text", 0, 10).unwrap();
     memory
-        .save_place("telegram", "", "memory text")
+        .save_place("telegram", "", "memory text", 0)
         .unwrap();
     let disk_binding = disk.bind("telegram", 11).unwrap();
     let memory_binding = memory.bind("telegram");

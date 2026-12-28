@@ -210,3 +210,27 @@ test("a blank draft is never inserted and a failed save keeps the edit dirty", a
   assert.equal(controller.state().dirty, true);
   assert.equal(controller.state().draft.text, "важно");
 });
+
+test("two contexts in one window keep separate drafts and equal titles offer manual choice", async () => {
+  const io = setup({ "place:tab-inbox": "письмо", "place:tab-sent": "ответ" });
+  const controller = placeDrafts(io.api);
+  io.focus("place:tab-inbox");
+  await controller.sync();
+  assert.equal(controller.state().draft.text, "письмо");
+  io.focus("place:tab-sent");
+  await controller.sync();
+  assert.equal(controller.state().place, "place:tab-sent");
+  assert.equal(controller.state().draft.text, "ответ");
+  // The backend reports no place when two tabs show the same title.
+  io.focus(null);
+  await controller.sync();
+  assert.equal(controller.state().ambiguous, true);
+  await controller.loadChoices();
+  assert.equal(controller.state().choices.length, 2);
+  assert.deepEqual(io.calls.insert, []);
+  controller.choose(controller.state().choices.find(row => row.place === "place:tab-inbox"));
+  assert.equal(controller.state().place, "place:tab-inbox");
+  assert.equal(controller.state().draft.text, "письмо");
+  assert.equal(controller.state().ambiguous, true);
+  assert.deepEqual(io.calls.insert, []);
+});

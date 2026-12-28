@@ -1,7 +1,11 @@
 use scribademon::drafts::Binding;
 use scribademon::insertion::{Destination, Editor, Field, Receipt};
-use scribademon::place::Place;
-use std::{collections::HashMap, sync::Mutex};
+use scribademon::place::{classify, Captured, Decision, Place};
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HWND},
@@ -50,19 +54,27 @@ fn process_name(id: u32) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// Application, window and control identity of an already validated focus.
-/// Window handles are runtime-only, so they are deliberately not part of the
-/// persisted place key.
+/// Application, window, control and in-window context of an already validated
+/// focus. Window handles are runtime-only, so they are deliberately not part
+/// of the persisted place key. A missing or ambiguous place yields `None`:
+/// the result goes to an unassigned draft and the user chooses manually.
 fn place_of(id: &Identity) -> Option<Place> {
     let focus = id.0 as HWND;
     let active = id.1 as HWND;
-    Place::new(
-        process_name(id.3)?,
-        class_name(active)?,
-        window_text(active)?,
-        class_name(focus)?,
-        unsafe { GetDlgCtrlID(focus) },
-    )
+    let captured = Captured {
+        process: process_name(id.3)?,
+        window_class: class_name(active)?,
+        // The title may be unreadable while UI Automation still identifies a
+        // chat, tab or document; the classifier decides whether that is enough.
+        window_title: window_text(active).unwrap_or_default(),
+        control_class: class_name(focus)?,
+        control_id: unsafe { GetDlgCtrlID(focus) },
+        automation: crate::place_capture::automation(id.0, id.1, id.3),
+    };
+    match classify(captured) {
+        Decision::Place(place) => Some(place),
+        Decision::Manual(_) => None,
+    }
 }
 
 pub fn current_place() -> Option<String> {
@@ -72,8 +84,12 @@ pub fn current_place() -> Option<String> {
 }
 
 #[tauri::command]
-pub fn focused_place() -> Option<String> {
-    current_place()
+pub async fn focused_place() -> Option<String> {
+    // Place capture can call UI Automation; do not block the command thread.
+    tauri::async_runtime::spawn_blocking(current_place)
+        .await
+        .ok()
+        .flatten()
 }
 
 fn identity() -> Option<Identity> {
@@ -121,12 +137,25 @@ fn message(hwnd: HWND, code: u32, w: usize, l: isize) -> Option<usize> {
     (ok != 0).then_some(result)
 }
 
-struct Native(Option<Identity>);
+struct Native {
+    /// Win32 identity captured when the target was prepared.
+    expected: Option<Identity>,
+    /// Place key checked before every read/write. A chat, tab or document
+    /// switch inside one window can keep the same handles while changing the
+    /// place, so insertion must verify the place too.
+    place: Option<String>,
+}
+
 impl Editor for Native {
     fn focused(&self) -> Option<Field> {
         let id = identity()?;
-        if self.0.is_some_and(|expected| id != expected) {
+        if self.expected.is_some_and(|expected| id != expected) {
             return None;
+        }
+        if let Some(place) = &self.place {
+            if current_place().as_deref() != Some(place.as_str()) {
+                return None;
+            }
         }
         let hwnd = id.0 as HWND;
         let mut class = [0u16; 64];
@@ -182,9 +211,15 @@ impl Editor for Native {
     }
 }
 
+/// How often the focused place is re-read while recording. The level poll runs
+/// every 100 ms; a bounded rate keeps UI Automation calls from dominating the
+/// capture without missing a chat/tab switch for long.
+const PLACE_RECHECK: Duration = Duration::from_millis(250);
+
 pub struct Anchor {
     id: Identity,
     place: Option<Place>,
+    checked: Mutex<Instant>,
     initial: std::thread::JoinHandle<Destination>,
 }
 
@@ -192,15 +227,55 @@ impl Anchor {
     pub fn begin() -> Option<Self> {
         let id = identity()?;
         let place = place_of(&id);
+        let place_key = place.as_ref().map(Place::key);
         Some(Self {
             id,
             place,
-            initial: std::thread::spawn(move || Destination::capture(&Native(Some(id)))),
+            checked: Mutex::new(Instant::now()),
+            initial: std::thread::spawn(move || {
+                Destination::capture(&Native {
+                    expected: Some(id),
+                    place: place_key,
+                })
+            }),
         })
     }
 
+    /// True while the same field and the same chat/tab/document still hold
+    /// focus. The place is re-read at a bounded rate; callers that need a
+    /// fresh check before delivery use [`Anchor::confirmed`].
     pub fn unchanged(&self) -> bool {
-        identity() == Some(self.id)
+        if identity() != Some(self.id) {
+            return false;
+        }
+        let now = Instant::now();
+        let due = self
+            .checked
+            .lock()
+            .map(|mut last| {
+                if now.duration_since(*last) >= PLACE_RECHECK {
+                    *last = now;
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(true);
+        if !due {
+            return true;
+        }
+        self.same_place()
+    }
+
+    /// Fresh check used when capture stops or a result is about to be
+    /// delivered: a chat, tab or document switch inside one window changes the
+    /// place key even when the Win32 handles stay the same.
+    pub fn confirmed(&self) -> bool {
+        identity() == Some(self.id) && self.same_place()
+    }
+
+    fn same_place(&self) -> bool {
+        current_place() == self.place.as_ref().map(Place::key)
     }
 
     pub fn place_key(&self) -> Option<String> {
@@ -214,7 +289,9 @@ impl Anchor {
 
 #[derive(Default)]
 pub struct Delivery {
-    session: Mutex<Option<(u32, Destination)>>,
+    /// Session, its confirmed place key (when the place is known) and the
+    /// destination captured while that place was focused.
+    session: Mutex<Option<(u32, Option<String>, Destination)>>,
     /// Last verified destination of a place draft, captured while the input
     /// place itself was focused. A later explicit insert may use it only after
     /// the target is verified again by `Native` and `Destination`.
@@ -239,9 +316,15 @@ impl Delivery {
     pub fn ready(&self, id: u32, anchor: Option<Anchor>) {
         if let Ok(mut slot) = self.session.lock() {
             *slot = anchor
-                .filter(|a| a.unchanged())
-                .and_then(|a| a.initial.join().ok())
-                .map(|destination| (id, destination));
+                // An unknown/ambiguous place never enables automatic delivery.
+                .filter(|a| a.confirmed() && a.place_key().is_some())
+                .and_then(|a| {
+                    let place = a.place_key();
+                    a.initial
+                        .join()
+                        .ok()
+                        .map(|destination| (id, place, destination))
+                });
         }
     }
 
@@ -249,13 +332,20 @@ impl Delivery {
         let Ok(mut slot) = self.session.lock() else {
             return "manual";
         };
-        let Some((session, target)) = slot.as_mut() else {
+        let Some((session, place, target)) = slot.as_mut() else {
             return "manual";
         };
         if *session != id {
             return "manual";
         }
-        let receipt = target.write(&mut Native(None), text, confirm);
+        let receipt = target.write(
+            &mut Native {
+                expected: None,
+                place: place.clone(),
+            },
+            text,
+            confirm,
+        );
         if receipt != Receipt::Confirm {
             *slot = None;
         }
@@ -342,7 +432,14 @@ impl Delivery {
         if pending != place {
             return "manual";
         }
-        let receipt = target.write(&mut Native(None), text, confirm);
+        let receipt = target.write(
+            &mut Native {
+                expected: None,
+                place: Some(place.to_owned()),
+            },
+            text,
+            confirm,
+        );
         if receipt != Receipt::Confirm {
             *slot = None;
         }
@@ -356,18 +453,30 @@ impl Delivery {
 }
 
 #[tauri::command]
-pub fn prepare_place_draft(delivery: tauri::State<'_, Delivery>, place: String) -> bool {
-    delivery.prepare(&place)
+pub async fn prepare_place_draft(app: tauri::AppHandle, place: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        app.state::<Delivery>().prepare(&place)
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[tauri::command]
-pub fn insert_place_draft(
-    delivery: tauri::State<'_, Delivery>,
+pub async fn insert_place_draft(
+    app: tauri::AppHandle,
     place: String,
     text: String,
     confirm: bool,
 ) -> String {
-    delivery.insert_now(&place, &text, confirm).to_string()
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        app.state::<Delivery>()
+            .insert_now(&place, &text, confirm)
+            .to_string()
+    })
+    .await
+    .unwrap_or_else(|_| "unknown".to_string())
 }
 
 /// Finishes a rendered result that could not be delivered into the draft of

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 type T = (ru: string, en: string) => string;
-type Draft = { id: number; title: string; text: string };
+type Draft = { id: number; title: string; text: string; place?: string | null; version?: number };
 const empty = { id: 0, title: "", text: "" };
 
 export function SaveDraft({t, text}: {t: T; text: string}) {
@@ -65,7 +65,7 @@ export function Drafts({t}: {t: T}) {
       }}>
         <option value={0}>{t("Новый черновик", "New draft")}</option>
         {rows.map(draft => <option key={draft.id} value={draft.id}>
-          {draft.title || t("Черновик", "Draft")} {draft.id}
+          {draft.title || (draft.place ? t("Черновик места ввода", "Input place draft") : t("Черновик", "Draft"))} {draft.id}
         </option>)}
       </select>
     </label>

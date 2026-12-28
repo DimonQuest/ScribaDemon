@@ -6,6 +6,12 @@ export type Capture = {
   rendered?: string;
   session?: number;
   delivering?: boolean;
+  /** Input place whose own draft already holds the finished fragment. */
+  place?: string;
+  /** The fragment was stored in a draft by the backend and must not be delivered. */
+  saved?: boolean;
+  /** Why the late fragment went into a separate fallback draft. */
+  conflict?: string;
   phase: "off" | "opening" | "testing" | "recording" | "processing";
   level: number;
   text?: string;
@@ -14,17 +20,28 @@ export type Capture = {
   translation?: TranslationInfo;
 };
 
+type StopResult = string | {
+  text: string;
+  place?: string;
+  saved?: boolean;
+  conflict?: string;
+};
+
+type CommandOutcome = { text: string; cancel?: boolean };
 type Backend = {
   format?(text:string): string;
+  commands?(text: string): CommandOutcome;
   translate?(session:number, text:string): Promise<TranslationResult>;
   deliver?(id:number, text:string, confirm:boolean): Promise<Receipt>;
-  start(device: string | null, model: string | null): Promise<number>;
+  start(device: string | null, model: string | null, place?: string | null): Promise<number>;
   level(id: number): Promise<number | null>;
   preview?(id: number): Promise<string>;
-  stop(id: number): Promise<string>;
+  stop(id: number): Promise<StopResult>;
   cancel(id: number): Promise<void>;
   /** Persists a finished transcript (history). Never called for blank text. */
   record?(text: string): Promise<unknown>;
+  /** Saves an undelivered result into the draft of its original input place. */
+  hold?(id: number, text: string): Promise<unknown>;
 };
 
 export function recording(api: Backend, changed: (next: Capture) => void = () => {}) {
@@ -41,12 +58,12 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
   }
   return {
     state: () => current,
-    async start(device: string | null, model: string | null) {
+    async start(device: string | null, model: string | null, place?: string | null) {
       if (current.phase !== "off") return;
       const generation = ++version;
       show({phase:"opening", level:0});
       try {
-        const handle = await api.start(device, model);
+        const handle = await api.start(device, model, place);
         if (generation !== version) return await api.cancel(handle);
         id = handle;
         show({phase:model === null ? "testing" : "recording", level:0});
@@ -78,7 +95,9 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           const request = ++latestPreview;
           const preview = await api.preview(session).catch(() => undefined);
           if (id === session && request === latestPreview && preview !== undefined) {
-            show({...current, preview});
+            const outcome = api.commands ? api.commands(preview) : {text: preview};
+            if (outcome.cancel) return await this.cancel();
+            show({...current, preview: outcome.text});
           }
         }
       } catch (e) {
@@ -93,6 +112,9 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       const previous = current;
       show({...previous, phase:"processing", delivering:true});
       const receipt = await api.deliver(session, previous.rendered!, true).catch(() => "unknown" as const);
+      if ((receipt === "manual" || receipt === "unknown") && api.hold) {
+        await api.hold(session, previous.rendered!).catch(() => {});
+      }
       show({...previous, receipt});
     },
     async stop() {
@@ -102,8 +124,32 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       id = undefined;
       show({phase:"processing", level:0});
       try {
-        const text = await api.stop(session);
+        const result = await api.stop(session);
         if (generation !== version) return;
+        let text = typeof result === "string" ? result : result.text;
+        const place = typeof result === "string" ? undefined : result.place;
+        const saved = typeof result === "string"
+          ? false
+          : result.saved === true || (result.saved === undefined && place !== undefined);
+        const conflict = typeof result === "string" ? undefined : result.conflict;
+        if (saved) {
+          // The fragment was finished into a draft (of its original place or
+          // as a fallback): never deliver it anywhere, keep the microphone off.
+          return show({
+            phase:"off", level:0, text, saved: true,
+            ...(place !== undefined ? {place} : {}),
+            ...(conflict !== undefined ? {conflict} : {}),
+          });
+        }
+        // Voice commands run first: they rewrite punctuation, lines and words and may
+        // cancel the session, so formatting, translation and delivery see clean text.
+        let clean = text;
+        if (api.commands) {
+          const outcome = api.commands(clean);
+          if (outcome.cancel) return show({phase:"off", level:0});
+          clean = outcome.text;
+        }
+        text = clean;
         if (!api.deliver || !text.trim()) return show({phase:"off", level:0, text});
         let rendered = text;
         let receipt: Receipt = "manual";
@@ -126,8 +172,14 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           if (rendered.trim()) {
             show({...current, delivering:true});
             receipt = await api.deliver(session, rendered, false).catch(() => "unknown" as const);
+            if ((receipt === "manual" || receipt === "unknown") && api.hold) {
+              // Keep the undelivered result in the editable draft of its
+              // original place; never insert it into another field.
+              await api.hold(session, rendered).catch(() => {});
+            }
           }
         } catch { receipt = "unknown"; }
+        if (generation !== version) return;
         show({
           phase:"off", level:0, text, rendered, session, receipt,
           ...(translation ? {translation} : {})

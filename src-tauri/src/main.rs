@@ -61,6 +61,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             draft_commands::list_drafts, draft_commands::save_draft,
             draft_commands::delete_draft, draft_commands::draft_retention,
+            draft_commands::place_draft, draft_commands::save_place_draft,
+            draft_commands::delete_place_draft,
+            delivery::focused_place, delivery::prepare_place_draft,
+            delivery::insert_place_draft, delivery::hold_place_draft,
             history_commands::list_history, history_commands::add_history,
             history_commands::clear_history, history_commands::set_history_enabled,
             history_commands::set_incognito, history_commands::set_telemetry,

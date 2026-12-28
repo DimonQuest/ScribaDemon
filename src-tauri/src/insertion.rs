@@ -32,6 +32,11 @@ impl Destination {
             pending: false,
         }
     }
+    /// True when the captured control supports verified automatic insertion.
+    pub fn targeted(&self) -> bool {
+        self.field.is_some()
+    }
+
     pub fn write(&mut self, editor: &mut impl Editor, text: &str, confirm: bool) -> Receipt {
         let Some(field) = self.field.take() else {
             return Receipt::Manual;

@@ -18,7 +18,8 @@
   - новые результаты не пишутся в историю (команда `add_history` не обращается к диску);
   - черновики, сохранённые в инкогнито, живут только в памяти процесса (`MemoryDrafts`,
     отрицательные идентификаторы) и исчезают при выходе — сбой или перезапуск не может
-    обнажить их на диске;
+    обнажить их на диске; это же относится к независимым черновикам мест (#14), включая
+    фрагменты, завершённые на смене места;
   - правка уже сохранённого на диске черновика в инкогнито отклоняется (`incognito`),
     а не записывается молча на диск;
   - список истории в инкогнито пуст, ранее сохранённые записи не удаляются и
@@ -76,6 +77,8 @@ Implemented for ticket #17: reuse of finished dictations and privacy controls.
   incognito live in process memory only (`MemoryDrafts`) and vanish on exit, so a crash
   cannot expose them; editing an on-disk draft while incognito is refused; the history
   list reads as empty until incognito is switched off (stored rows stay untouched).
+  Independent place drafts (#14), including fragments finished on a place change, follow
+  the same memory-only rule.
 - **Telemetry** defaults to off. Nothing is ever sent anywhere; the switch only persists
   the choice.
 - Logs and diagnostics contain no transcript text and no audio: diagnostics expose only

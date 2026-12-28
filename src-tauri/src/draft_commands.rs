@@ -9,7 +9,7 @@ pub type Drafts = Mutex<DraftStore>;
 /// Incognito drafts: memory only, managed alongside the encrypted store.
 pub type SessionDrafts = Mutex<MemoryDrafts>;
 
-fn now() -> Result<i64, &'static str> {
+pub(crate) fn now() -> Result<i64, &'static str> {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "clock")?
@@ -17,7 +17,7 @@ fn now() -> Result<i64, &'static str> {
     seconds.try_into().map_err(|_| "clock")
 }
 
-fn incognito(history: &crate::history_commands::History) -> Result<bool, &'static str> {
+pub(crate) fn incognito(history: &crate::history_commands::History) -> Result<bool, &'static str> {
     Ok(history.lock().map_err(|_| "store")?.privacy()?.incognito)
 }
 
@@ -69,4 +69,64 @@ pub fn draft_retention(store: State<'_, Drafts>, days: u16) -> Result<(), &'stat
     let store = store.lock().map_err(|_| "store")?;
     store.set_retention(days)?;
     store.list(now()?).map(|_| ())
+}
+
+fn valid_place(place: &str) -> Result<(), &'static str> {
+    if place.trim().is_empty() || place.len() > 512 {
+        return Err("place");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn place_draft(
+    store: State<'_, Drafts>,
+    session: State<'_, SessionDrafts>,
+    history: State<'_, crate::history_commands::History>,
+    place: String,
+) -> Result<Option<Draft>, &'static str> {
+    valid_place(&place)?;
+    if incognito(&history)? {
+        // Incognito place drafts live in memory only and never read or update
+        // the encrypted on-disk copy.
+        return Ok(session.lock().map_err(|_| "store")?.place_draft(&place));
+    }
+    store.lock().map_err(|_| "store")?.place_draft(&place, now()?)
+}
+
+#[tauri::command]
+pub fn save_place_draft(
+    store: State<'_, Drafts>,
+    session: State<'_, SessionDrafts>,
+    history: State<'_, crate::history_commands::History>,
+    place: String,
+    title: String,
+    text: String,
+) -> Result<i64, &'static str> {
+    valid_place(&place)?;
+    if incognito(&history)? {
+        return session
+            .lock()
+            .map_err(|_| "store")?
+            .save_place(&place, &title, &text);
+    }
+    store
+        .lock()
+        .map_err(|_| "store")?
+        .save_place(&place, &title, &text, now()?)
+}
+
+#[tauri::command]
+pub fn delete_place_draft(
+    store: State<'_, Drafts>,
+    session: State<'_, SessionDrafts>,
+    history: State<'_, crate::history_commands::History>,
+    place: String,
+) -> Result<(), &'static str> {
+    valid_place(&place)?;
+    // An explicit delete is final for every copy of the place, so a late
+    // result can never bring an older text back, even after incognito ends.
+    let _ = incognito(&history)?;
+    session.lock().map_err(|_| "store")?.delete_place(&place)?;
+    store.lock().map_err(|_| "store")?.delete_place(&place)
 }

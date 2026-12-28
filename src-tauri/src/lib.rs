@@ -68,6 +68,7 @@ pub mod audio;
 pub mod drafts;
 pub mod history;
 pub mod models;
+pub mod place;
 pub mod gesture;
 pub mod insertion;
 pub mod translation;

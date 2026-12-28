@@ -109,6 +109,8 @@ output { width:4ch }
 .capture button { border:1px solid var(--line) }
 .capture button.primary:enabled { color:white; background:#5940d9 }
 .capture .transcript { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font-size:17px }
+.place-draft { margin-bottom:10px }
+.capture textarea { width:100%; padding:10px; font:inherit; border-radius:8px; color:inherit; resize:vertical; background:var(--bg); border:1px solid var(--line) }
 ul.history { display:grid; gap:8px; padding:0; margin:8px 0 0; list-style:none }
 ul.history li { display:flex; gap:12px; align-items:flex-start; justify-content:space-between;
   border:1px solid var(--line); border-radius:10px; padding:10px 12px }

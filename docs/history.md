@@ -9,11 +9,14 @@
   удаляются при каждой вставке, список отдаётся от новых к старым.
 - Страница **«История»**: список результатов, кнопка **«Очистить историю»**, переключатель
   **«Хранить историю диктовок»** (выключение скрывает список и прекращает запись, но не
-  удаляет уже сохранённое; очистка удаляет насовсем).
+  удаляет уже сохранённое; очистка удаляет насовсем). Кнопка очистки остаётся доступной и
+  при выключенной истории или включённом инкогнито, потому что сохранённые строки при этом
+  не удаляются автоматически.
 - Каждый результат можно отправить в черновик кнопкой **«В черновик»** — это способ
   повторного использования текста через существующий механизм черновиков.
 - Страница **«Приватность»**: переключатели «История диктовок», «Инкогнито»,
-  «Телеметрия». Настройки хранятся в `settings.sqlite` и переживают перезапуск.
+  «Телеметрия». Они хранятся в таблице `privacy` файла `history.sqlite` (рядом с
+  историей), а не в `settings.sqlite`, и переживают перезапуск.
 - **Инкогнито**:
   - новые результаты не пишутся в историю (команда `add_history` не обращается к диску);
   - черновики, сохранённые в инкогнито, живут только в памяти процесса (`MemoryDrafts`,
@@ -68,10 +71,12 @@ Implemented for ticket #17: reuse of finished dictations and privacy controls.
   drafts) in `history.sqlite`; older rows are trimmed on every insert, newest first.
 - **History page**: list, «Clear history» button, and a «Keep dictation history» switch.
   Switching off hides the list and stops recording but keeps stored rows; clearing
-  deletes them permanently.
+  deletes them permanently. The clear button stays available while history is off or
+  incognito is on, because stored rows are not removed automatically in those states.
 - Each result can be sent to a draft («To draft») — reuse goes through the existing
   drafts mechanism.
 - **Privacy page**: switches for history, incognito, and telemetry, persisted in
+  the `privacy` table of `history.sqlite` (next to the history rows), not in
   `settings.sqlite`.
 - **Incognito**: new results are never written to history or disk; drafts saved while
   incognito live in process memory only (`MemoryDrafts`) and vanish on exit, so a crash

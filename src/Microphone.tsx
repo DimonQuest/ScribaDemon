@@ -41,7 +41,8 @@ export function Microphone({t, page, open, format}: {
     format: text => formatter.current(text),
     translate: (session, text) => invoke<TranslationResult>("translate_text", {session, text}),
     deliver: (id, text, confirm) => invoke("deliver_capture", {id,text,confirm}),
-    stop: id => invoke("stop_capture", {id})
+    stop: id => invoke("stop_capture", {id}),
+    record: text => invoke("add_history", {text})
   }, next => {
     setSnapshot(next);
     const {session,receipt,rendered} = next;

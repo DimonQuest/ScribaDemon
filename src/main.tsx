@@ -7,6 +7,7 @@ import { changeSetting } from "./settings";
 import { Diagnostics } from "./DiagnosticsPanel";
 import { Microphone } from "./Microphone";
 import { Drafts } from "./Drafts";
+import { History, PrivacySettings } from "./History";
 import { DictionarySettings, FormatMode, readTranscriptPreferences, saveTranscriptPreferences, type TranscriptPreferences } from "./TranscriptSettings";
 import { TranslationSettings } from "./TranslationSettings";
 import { formatTranscript } from "./transcript";
@@ -163,6 +164,7 @@ function App() {
       page === "dictionary" ? <DictionarySettings t={t} rules={transcript.dictionary}
         onChange={dictionary => updateTranscript({...transcript, dictionary})}/> :
       page === "drafts" ? <Drafts t={t}/> :
+      page === "history" ? <History t={t}/> : page === "privacy" ? <PrivacySettings t={t}/> :
       (page === "mic" || page === "dictation" || page === "keys") ? null : page === "diagnostics" ? <Diagnostics t={t}/> : page === "about" ?
         <section><header><img alt="" src={logo} width="40" height="40"/>ScribaDemon</header>
           <p>0.1.0 · Windows x64 · GPL-3.0-only</p></section> :

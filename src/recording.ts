@@ -23,6 +23,8 @@ type Backend = {
   preview?(id: number): Promise<string>;
   stop(id: number): Promise<string>;
   cancel(id: number): Promise<void>;
+  /** Persists a finished transcript (history). Never called for blank text. */
+  record?(text: string): Promise<unknown>;
 };
 
 export function recording(api: Backend, changed: (next: Capture) => void = () => {}) {
@@ -130,6 +132,8 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           phase:"off", level:0, text, rendered, session, receipt,
           ...(translation ? {translation} : {})
         });
+        // History is best effort: a failed write must not affect the finished transcript.
+        if (api.record && rendered.trim()) await api.record(rendered).catch(() => {});
       } catch (e) {
         if (generation === version) fail(e);
       }

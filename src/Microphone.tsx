@@ -47,6 +47,7 @@ export function Microphone({t, page, open, format, commands}: {
     translate: (session, text) => invoke<TranslationResult>("translate_text", {session, text}),
     deliver: (id, text, confirm) => invoke("deliver_capture", {id,text,confirm}),
     stop: id => invoke("stop_capture", {id}),
+    hold: (id, text) => invoke("hold_place_draft", {id, text}),
     record: text => invoke("add_history", {text})
   }, next => {
     setSnapshot(next);

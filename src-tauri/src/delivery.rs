@@ -1,6 +1,7 @@
+use scribademon::drafts::Binding;
 use scribademon::insertion::{Destination, Editor, Field, Receipt};
 use scribademon::place::Place;
-use std::sync::Mutex;
+use std::{collections::HashMap, sync::Mutex};
 
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HWND},
@@ -218,9 +219,23 @@ pub struct Delivery {
     /// place itself was focused. A later explicit insert may use it only after
     /// the target is verified again by `Native` and `Destination`.
     manual: Mutex<Option<(String, Destination)>>,
+    /// Place bindings of normally stopped sessions whose result has not been
+    /// delivered yet. A failed delivery finishes the rendered text into the
+    /// original draft; a successful one drops the binding.
+    bindings: Mutex<HashMap<u32, Binding>>,
 }
 
 impl Delivery {
+    pub fn remember_binding(&self, id: u32, binding: Binding) {
+        if let Ok(mut bindings) = self.bindings.lock() {
+            bindings.insert(id, binding);
+        }
+    }
+
+    fn take_binding(&self, id: u32) -> Option<Binding> {
+        self.bindings.lock().ok()?.remove(&id)
+    }
+
     pub fn ready(&self, id: u32, anchor: Option<Anchor>) {
         if let Ok(mut slot) = self.session.lock() {
             *slot = anchor
@@ -243,6 +258,11 @@ impl Delivery {
         let receipt = target.write(&mut Native(None), text, confirm);
         if receipt != Receipt::Confirm {
             *slot = None;
+        }
+        if receipt == Receipt::Inserted {
+            if let Ok(mut bindings) = self.bindings.lock() {
+                bindings.remove(&id);
+            }
         }
         match receipt {
             Receipt::Inserted => "inserted",
@@ -348,6 +368,59 @@ pub fn insert_place_draft(
     confirm: bool,
 ) -> String {
     delivery.insert_now(&place, &text, confirm).to_string()
+}
+
+/// Finishes a rendered result that could not be delivered into the draft of
+/// its original place. The binding taken at dictation start keeps the rules:
+/// an edited or deleted draft is never overwritten or restored; the fragment
+/// is preserved as a separate draft instead. Returns whether text was stored.
+#[tauri::command]
+pub fn hold_place_draft(
+    app: tauri::AppHandle,
+    id: u32,
+    text: String,
+) -> Result<bool, &'static str> {
+    use tauri::Manager;
+    let binding = app.state::<Delivery>().take_binding(id);
+    let Some(binding) = binding else {
+        return Ok(false);
+    };
+    if text.trim().is_empty() {
+        return Ok(false);
+    }
+    let drafts = app.state::<crate::draft_commands::Drafts>();
+    let memory = app.state::<crate::draft_commands::SessionDrafts>();
+    let history = app.state::<crate::history_commands::History>();
+    let incognito = crate::draft_commands::incognito(&history).unwrap_or(true);
+    let saved = if binding.in_memory() {
+        memory.lock().map_err(|_| "store")?.finish(&binding, &text)
+    } else if incognito {
+        let mut store = memory.lock().map_err(|_| "store")?;
+        let fresh = store.bind_labeled(binding.place(), binding.label());
+        store.finish(&fresh, &text)
+    } else {
+        drafts.lock().map_err(|_| "store")?.finish(
+            &binding,
+            &text,
+            crate::draft_commands::now()?,
+        )
+    };
+    match saved {
+        Ok(_) => Ok(true),
+        Err(_) => {
+            let fallback = if binding.in_memory() || incognito {
+                memory.lock().map_err(|_| "store")?.save(None, "", &text)
+            } else {
+                drafts.lock().map_err(|_| "store")?.save(
+                    None,
+                    "",
+                    &text,
+                    crate::draft_commands::now()?,
+                )
+            };
+            Ok(fallback.is_ok())
+        }
+    }
 }
 
 #[tauri::command]

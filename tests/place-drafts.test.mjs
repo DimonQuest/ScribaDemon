@@ -128,6 +128,51 @@ test("saved place fragments are not recorded to history or rewritten by voice co
   assert.equal(recorder.state().saved, true);
 });
 
+test("a failed delivery is held in the original place draft, while insertion never holds", async () => {
+  const held = [];
+  const manual = recording({
+    start: async () => 98,
+    stop: async () => "поздний результат",
+    format: text => text.toUpperCase(),
+    deliver: async () => "manual",
+    hold: async (id, text) => { held.push([id, text]); return true; }
+  });
+  await manual.start(null, "english");
+  await manual.stop();
+  assert.deepEqual(held, [[98, "ПОЗДНИЙ РЕЗУЛЬТАТ"]]);
+  assert.equal(manual.state().receipt, "manual");
+  assert.equal(manual.state().rendered, "ПОЗДНИЙ РЕЗУЛЬТАТ");
+
+  const inserted = [];
+  const delivered = recording({
+    start: async () => 99,
+    stop: async () => "готово",
+    deliver: async () => "inserted",
+    hold: async (id, text) => { inserted.push([id, text]); return true; }
+  });
+  await delivered.start(null, "english");
+  await delivered.stop();
+  assert.deepEqual(inserted, []);
+  assert.equal(delivered.state().receipt, "inserted");
+});
+
+test("confirmation that fails to insert keeps the result in the place draft", async () => {
+  const held = [];
+  const recorder = recording({
+    start: async () => 100,
+    stop: async () => "replace me",
+    deliver: async (id, text, confirmed) => confirmed ? "manual" : "confirm",
+    hold: async (id, text) => { held.push([id, text]); return true; }
+  });
+  await recorder.start(null, "english");
+  await recorder.stop();
+  assert.deepEqual(held, []);
+  assert.equal(recorder.state().receipt, "confirm");
+  await recorder.confirm(100);
+  assert.deepEqual(held, [[100, "replace me"]]);
+  assert.equal(recorder.state().receipt, "manual");
+});
+
 test("saved place fragments are not formatted, translated, or delivered", async () => {
   let formatted = 0;
   let translated = 0;

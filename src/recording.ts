@@ -40,6 +40,8 @@ type Backend = {
   cancel(id: number): Promise<void>;
   /** Persists a finished transcript (history). Never called for blank text. */
   record?(text: string): Promise<unknown>;
+  /** Saves an undelivered result into the draft of its original input place. */
+  hold?(id: number, text: string): Promise<unknown>;
 };
 
 export function recording(api: Backend, changed: (next: Capture) => void = () => {}) {
@@ -110,6 +112,9 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
       const previous = current;
       show({...previous, phase:"processing", delivering:true});
       const receipt = await api.deliver(session, previous.rendered!, true).catch(() => "unknown" as const);
+      if ((receipt === "manual" || receipt === "unknown") && api.hold) {
+        await api.hold(session, previous.rendered!).catch(() => {});
+      }
       show({...previous, receipt});
     },
     async stop() {
@@ -167,8 +172,14 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           if (rendered.trim()) {
             show({...current, delivering:true});
             receipt = await api.deliver(session, rendered, false).catch(() => "unknown" as const);
+            if ((receipt === "manual" || receipt === "unknown") && api.hold) {
+              // Keep the undelivered result in the editable draft of its
+              // original place; never insert it into another field.
+              await api.hold(session, rendered).catch(() => {});
+            }
           }
         } catch { receipt = "unknown"; }
+        if (generation !== version) return;
         show({
           phase:"off", level:0, text, rendered, session, receipt,
           ...(translation ? {translation} : {})

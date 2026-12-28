@@ -121,7 +121,8 @@ export function PlaceDrafts({t, visible, snapshot, busy, canContinue, onContinue
       {draft.title && <small>{draft.title}</small>}
       <label>{t("Текст черновика", "Draft text")}
         <textarea rows={5} value={draft.text} disabled={busy || state.busy}
-          onChange={event => controller.edit(event.target.value)}/>
+          onChange={event => controller.edit(event.target.value)}
+          onBlur={() => { if (state.dirty) void controller.save().catch(() => {}); }}/>
       </label>
       <div className="actions">
         <button disabled={locked || !canContinue || !state.place} onClick={() => void resume()}>

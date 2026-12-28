@@ -568,6 +568,10 @@ pub async fn stop_capture(
                 });
             }
         }
+        if let Some(binding) = &session.binding {
+            app.state::<crate::delivery::Delivery>()
+                .remember_binding(id, binding.clone());
+        }
         app.state::<crate::delivery::Delivery>()
             .ready(id, anchor);
         Ok(End {

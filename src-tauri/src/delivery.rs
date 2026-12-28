@@ -1,8 +1,10 @@
 use scribademon::insertion::{Destination, Editor, Field, Receipt};
+use scribademon::place::Place;
 use std::sync::Mutex;
 
 use windows_sys::Win32::{
-    Foundation::HWND,
+    Foundation::{CloseHandle, HWND},
+    System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::{
         Controls::{EM_GETLIMITTEXT, EM_GETPASSWORDCHAR, EM_GETSEL, EM_REPLACESEL},
         WindowsAndMessaging::*,
@@ -10,6 +12,68 @@ use windows_sys::Win32::{
 };
 
 type Identity = (usize, usize, u32, u32);
+
+fn window_text(hwnd: HWND) -> Option<String> {
+    let length = unsafe { GetWindowTextLengthW(hwnd) };
+    if length <= 0 || length > 4096 {
+        return None;
+    }
+    let mut buffer = vec![0u16; length as usize + 1];
+    let count = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    if count <= 0 {
+        return None;
+    }
+    String::from_utf16(&buffer[..count as usize]).ok()
+}
+
+fn class_name(hwnd: HWND) -> Option<String> {
+    let mut buffer = [0u16; 256];
+    let count = unsafe { GetClassNameW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    (count > 0).then(|| String::from_utf16_lossy(&buffer[..count as usize]))
+}
+
+fn process_name(id: u32) -> Option<String> {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id) };
+    if handle.is_null() {
+        return None;
+    }
+    let mut buffer = vec![0u16; 1024];
+    let mut length = buffer.len() as u32;
+    let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut length) };
+    unsafe { CloseHandle(handle) };
+    if ok == 0 || length == 0 {
+        return None;
+    }
+    let path = String::from_utf16(&buffer[..length as usize]).ok()?;
+    let name = path.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Application, window and control identity of an already validated focus.
+/// Window handles are runtime-only, so they are deliberately not part of the
+/// persisted place key.
+fn place_of(id: &Identity) -> Option<Place> {
+    let focus = id.0 as HWND;
+    let active = id.1 as HWND;
+    Place::new(
+        process_name(id.3)?,
+        class_name(active)?,
+        window_text(active)?,
+        class_name(focus)?,
+        unsafe { GetDlgCtrlID(focus) },
+    )
+}
+
+pub fn current_place() -> Option<String> {
+    identity()
+        .and_then(|id| place_of(&id))
+        .map(|place| place.key())
+}
+
+#[tauri::command]
+pub fn focused_place() -> Option<String> {
+    current_place()
+}
 
 fn identity() -> Option<Identity> {
     let mut info = GUITHREADINFO {
@@ -119,14 +183,17 @@ impl Editor for Native {
 
 pub struct Anchor {
     id: Identity,
+    place: Option<Place>,
     initial: std::thread::JoinHandle<Destination>,
 }
 
 impl Anchor {
     pub fn begin() -> Option<Self> {
         let id = identity()?;
+        let place = place_of(&id);
         Some(Self {
             id,
+            place,
             initial: std::thread::spawn(move || Destination::capture(&Native(Some(id)))),
         })
     }
@@ -134,14 +201,28 @@ impl Anchor {
     pub fn unchanged(&self) -> bool {
         identity() == Some(self.id)
     }
+
+    pub fn place_key(&self) -> Option<String> {
+        self.place.as_ref().map(Place::key)
+    }
+
+    pub fn label(&self) -> Option<String> {
+        self.place.as_ref().map(Place::label)
+    }
 }
 
 #[derive(Default)]
-pub struct Delivery(Mutex<Option<(u32, Destination)>>);
+pub struct Delivery {
+    session: Mutex<Option<(u32, Destination)>>,
+    /// Last verified destination of a place draft, captured while the input
+    /// place itself was focused. A later explicit insert may use it only after
+    /// the target is verified again by `Native` and `Destination`.
+    manual: Mutex<Option<(String, Destination)>>,
+}
 
 impl Delivery {
     pub fn ready(&self, id: u32, anchor: Option<Anchor>) {
-        if let Ok(mut slot) = self.0.lock() {
+        if let Ok(mut slot) = self.session.lock() {
             *slot = anchor
                 .filter(|a| a.unchanged())
                 .and_then(|a| a.initial.join().ok())
@@ -150,7 +231,7 @@ impl Delivery {
     }
 
     fn write(&self, id: u32, text: &str, confirm: bool) -> &'static str {
-        let Ok(mut slot) = self.0.lock() else {
+        let Ok(mut slot) = self.session.lock() else {
             return "manual";
         };
         let Some((session, target)) = slot.as_mut() else {
@@ -170,6 +251,103 @@ impl Delivery {
             Receipt::Confirm => "confirm",
         }
     }
+
+    /// Remembers the current target of `place` while the place itself is
+    /// focused, so «Insert» pressed in the application window can still be
+    /// verified against that exact field after the user returns to it.
+    pub fn prepare(&self, place: &str) -> bool {
+        if current_place().as_deref() != Some(place) {
+            return false;
+        }
+        let Some(anchor) = Anchor::begin() else {
+            return false;
+        };
+        if anchor.place_key().as_deref() != Some(place) {
+            return false;
+        }
+        let Ok(target) = anchor.initial.join() else {
+            return false;
+        };
+        if current_place().as_deref() != Some(place) || !target.targeted() {
+            return false;
+        }
+        let Ok(mut slot) = self.manual.lock() else {
+            return false;
+        };
+        *slot = Some((place.to_owned(), target));
+        true
+    }
+
+    /// Writes a place draft only into that exact input place. When the place
+    /// is focused now the target is captured afresh; when the application
+    /// window holds focus, a previously prepared target asks the user to
+    /// return to the field (`confirm`) instead of inserting into the app.
+    /// A missing or ambiguous target returns `manual` and never inserts.
+    pub fn insert_now(&self, place: &str, text: &str, confirm: bool) -> &'static str {
+        if !confirm {
+            let same = current_place().as_deref() == Some(place);
+            if same {
+                let Some(anchor) = Anchor::begin() else {
+                    return "manual";
+                };
+                if anchor.place_key().as_deref() != Some(place) {
+                    return "manual";
+                }
+                let Ok(target) = anchor.initial.join() else {
+                    return "unknown";
+                };
+                if current_place().as_deref() != Some(place) || !target.targeted() {
+                    return "manual";
+                }
+                let Ok(mut slot) = self.manual.lock() else {
+                    return "manual";
+                };
+                *slot = Some((place.to_owned(), target));
+            } else {
+                let Ok(slot) = self.manual.lock() else {
+                    return "manual";
+                };
+                return match slot.as_ref() {
+                    Some((pending, _)) if pending == place => "confirm",
+                    _ => "manual",
+                };
+            }
+        }
+        let Ok(mut slot) = self.manual.lock() else {
+            return "manual";
+        };
+        let Some((pending, target)) = slot.as_mut() else {
+            return "manual";
+        };
+        if pending != place {
+            return "manual";
+        }
+        let receipt = target.write(&mut Native(None), text, confirm);
+        if receipt != Receipt::Confirm {
+            *slot = None;
+        }
+        match receipt {
+            Receipt::Inserted => "inserted",
+            Receipt::Manual => "manual",
+            Receipt::Unknown => "unknown",
+            Receipt::Confirm => "confirm",
+        }
+    }
+}
+
+#[tauri::command]
+pub fn prepare_place_draft(delivery: tauri::State<'_, Delivery>, place: String) -> bool {
+    delivery.prepare(&place)
+}
+
+#[tauri::command]
+pub fn insert_place_draft(
+    delivery: tauri::State<'_, Delivery>,
+    place: String,
+    text: String,
+    confirm: bool,
+) -> String {
+    delivery.insert_now(&place, &text, confirm).to_string()
 }
 
 #[tauri::command]

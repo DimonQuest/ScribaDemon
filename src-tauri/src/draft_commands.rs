@@ -7,7 +7,7 @@ use tauri::State;
 
 pub type Drafts = Mutex<DraftStore>;
 
-fn now() -> Result<i64, &'static str> {
+pub(crate) fn now() -> Result<i64, &'static str> {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "clock")?
@@ -44,4 +44,37 @@ pub fn draft_retention(store: State<'_, Drafts>, days: u16) -> Result<(), &'stat
     let store = store.lock().map_err(|_| "store")?;
     store.set_retention(days)?;
     store.list(now()?).map(|_| ())
+}
+
+fn valid_place(place: &str) -> Result<(), &'static str> {
+    if place.trim().is_empty() || place.len() > 512 {
+        return Err("place");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn place_draft(store: State<'_, Drafts>, place: String) -> Result<Option<Draft>, &'static str> {
+    valid_place(&place)?;
+    store.lock().map_err(|_| "store")?.place_draft(&place, now()?)
+}
+
+#[tauri::command]
+pub fn save_place_draft(
+    store: State<'_, Drafts>,
+    place: String,
+    title: String,
+    text: String,
+) -> Result<i64, &'static str> {
+    valid_place(&place)?;
+    store
+        .lock()
+        .map_err(|_| "store")?
+        .save_place(&place, &title, &text, now()?)
+}
+
+#[tauri::command]
+pub fn delete_place_draft(store: State<'_, Drafts>, place: String) -> Result<(), &'static str> {
+    valid_place(&place)?;
+    store.lock().map_err(|_| "store")?.delete_place(&place)
 }

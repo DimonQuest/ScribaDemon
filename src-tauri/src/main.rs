@@ -60,6 +60,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             draft_commands::list_drafts, draft_commands::save_draft,
             draft_commands::delete_draft, draft_commands::draft_retention,
+            draft_commands::place_draft, draft_commands::save_place_draft,
+            draft_commands::delete_place_draft,
+            delivery::focused_place, delivery::prepare_place_draft,
+            delivery::insert_place_draft,
             diagnostics::diagnostics,
             profiles::set_retention,
             overlay::place_overlay,

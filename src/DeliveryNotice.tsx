@@ -3,7 +3,7 @@ import type { Capture } from "./recording";
 
 type T = (ru:string, en:string) => string;
 
-function Copy({text,t}: {text:string; t:T}) {
+export function Copy({text,t}: {text:string; t:T}) {
   const [status, setStatus] = useState<"idle" | "ok" | "failed">("idle");
   async function copy() {
     try {

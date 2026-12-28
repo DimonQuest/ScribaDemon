@@ -5,6 +5,7 @@ import { recording, type Capture } from "./recording";
 import {retention} from "./profiles";
 import { DeliveryNotice, Unsent } from "./DeliveryNotice";
 import { SaveDraft } from "./Drafts";
+import { PlaceDrafts } from "./PlaceDrafts";
 import { OverlayControl } from "./Floating";
 import { Shortcuts } from "./ShortcutsPanel";
 import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
@@ -34,7 +35,7 @@ export function Microphone({t, page, open, format}: {
   const [snapshot, setSnapshot] = useState<Capture>({phase:"off", level:0});
   const audio = useRef({suppress:false, pause:0});
   const [recorder] = useState(() => recording({
-    start: (device, model) => invoke("start_capture", {device, model, ...audio.current}),
+    start: (device, model, place) => invoke("start_capture", {device, model, ...audio.current, place: place ?? null}),
     level: id => invoke("capture_level", {id}),
     preview: id => invoke("capture_preview", {id}),
     cancel: id => invoke("cancel_capture", {id}),
@@ -113,8 +114,16 @@ export function Microphone({t, page, open, format}: {
       void recorder[action]();
     }
   }
+  function continueDraft(place: string) {
+    if (recorder.state().phase !== "off") return;
+    open();
+    void recorder.start(device || null, model.trim(), place);
+  }
   const shortcuts = <><OverlayControl t={t} visible={visible} snapshot={text === undefined ? snapshot : {...snapshot, text: (snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
-  if (!visible) return <>{shortcuts}</>;
+  const placePanel = <PlaceDrafts t={t} snapshot={snapshot} busy={busy}
+    visible={page === "home" || page === "dictation" || page === "mic"}
+    canContinue={Boolean(model.trim())} onContinue={continueDraft}/>;
+  if (!visible) return <>{shortcuts}{placePanel}</>;
   const deviceHelp = t("Подключите микрофон, разрешите доступ для классических приложений в параметрах Windows и обновите список.",
     "Reconnect your microphone, allow desktop microphone access in Windows settings and refresh the list.");
   const errors: Record<string, string> = {
@@ -127,7 +136,7 @@ export function Microphone({t, page, open, format}: {
     recognition: t("Не удалось распознать речь. Проверьте модель.", "Speech recognition failed. Check your model."),
     limit: t("Превышено 30 минут. Запись сброшена.", "30-minute limit exceeded. Recording discarded.")
   };
-  return <>{shortcuts}<section className="capture">
+  return <>{shortcuts}{placePanel}<section className="capture">
     <label>{t("Подавлять тихий шум в паузах", "Reduce low noise in pauses")}
       <input type="checkbox" defaultChecked={audio.current.suppress} disabled={busy} onChange={e => {audio.current.suppress=e.target.checked;}} />
     </label>
@@ -186,8 +195,25 @@ export function Microphone({t, page, open, format}: {
           {translationNotice(snapshot.translation, t)}
         </small>}
       </>}
+      {snapshot.place && (snapshot.conflict ? <small role="status">{t(
+        snapshot.conflict === "deleted"
+          ? "Черновик этого места удалён. Поздний фрагмент сохранён отдельным черновиком и не восстановил удалённый текст."
+          : snapshot.conflict === "stale"
+            ? "Черновик этого места изменён вручную. Поздний фрагмент сохранён отдельным черновиком."
+            : "Черновик этого места изменился. Поздний фрагмент сохранён отдельным черновиком.",
+        snapshot.conflict === "deleted"
+          ? "This place's draft was deleted. The late fragment was saved as a separate draft and did not restore the deleted text."
+          : snapshot.conflict === "stale"
+            ? "This place's draft was edited manually. The late fragment was saved as a separate draft."
+            : "This place's draft changed. The late fragment was saved as a separate draft.")}</small>
+        : <small role="status">{t(
+          "Место ввода изменилось: фрагмент сохранён в черновике этого места, микрофон выключен.",
+          "Input place changed: the fragment was saved to that place's draft, microphone is off.")}</small>)}
+      {snapshot.saved && !snapshot.place && <small role="status">{t(
+        "Место ввода не определено: фрагмент сохранён отдельным черновиком, микрофон выключен.",
+        "The input place is unknown: the fragment was saved as a separate draft, microphone is off.")}</small>}
       <DeliveryNotice key={snapshot.session} snapshot={snapshot} confirm={recorder.confirm} t={t}/>
-      <SaveDraft key={snapshot.session ?? text} t={t} text={snapshot.rendered ?? format(text)}/>
+      {!snapshot.saved && !snapshot.place && <SaveDraft key={snapshot.session ?? text} t={t} text={snapshot.rendered ?? format(text)}/>}
     </div>}
     <Unsent items={unsent} dismiss={dismiss} t={t}/>
   </section></>;

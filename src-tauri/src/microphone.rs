@@ -21,12 +21,30 @@ enum Finish {
 
 struct Session {
     anchor: Option<crate::delivery::Anchor>,
+    /// Draft of the input place this session was started for. A result that
+    /// outlives its field finishes here instead of being delivered.
+    binding: Option<scribademon::drafts::Binding>,
+    /// «Continue» was pressed on a place draft: the result always belongs to
+    /// that draft, even when a field is focused.
+    draft_only: bool,
     id: u32,
     level: Arc<AtomicU8>,
     end: mpsc::Sender<Finish>,
     worker: thread::JoinHandle<Outcome<Option<String>>>,
     preview: Arc<Mutex<String>>,
     dictation: bool,
+}
+
+/// Result of a finished capture. `saved` means the fragment was already put
+/// into a draft and must never be delivered automatically. `place` names the
+/// original input place when it is known; `conflict` explains a fallback
+/// draft created instead of touching an edited or deleted place draft.
+#[derive(serde::Serialize)]
+pub struct End {
+    text: String,
+    place: Option<String>,
+    saved: bool,
+    conflict: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -284,10 +302,12 @@ fn capture(
 pub fn start_capture(
     state: State<'_, Recorder>,
     translation: State<'_, crate::translation_commands::Translation>,
+    drafts: State<'_, crate::draft_commands::Drafts>,
     device: Option<String>,
     model: Option<String>,
     suppress: Option<bool>,
     pause: Option<u8>,
+    place: Option<String>,
 ) -> Outcome<u32> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let mut guard = state.0.lock().map_err(|_| "device")?;
@@ -313,12 +333,40 @@ pub fn start_capture(
     } else {
         None
     };
+    let explicit = place
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 512)
+        .map(str::to_string);
+    let dictation = model.is_some();
+    let draft_only = explicit.is_some();
+    let (place, label) = match explicit {
+        Some(place) => (Some(place), String::new()),
+        None => (
+            anchor.as_ref().and_then(crate::delivery::Anchor::place_key),
+            anchor
+                .as_ref()
+                .and_then(crate::delivery::Anchor::label)
+                .unwrap_or_default(),
+        ),
+    };
+    // An explicit place from «Continue» wins, otherwise the session is bound to
+    // the place captured with the anchor. A failing store never blocks dictation.
+    let binding = place.as_deref().and_then(|place| {
+        if !dictation {
+            return None;
+        }
+        drafts
+            .lock()
+            .ok()?
+            .bind_labeled(place, &label, crate::draft_commands::now().ok()?)
+            .ok()
+    });
     let speech = model
         .as_deref()
         .and_then(scribademon::translation::model_language);
     let layout = crate::translation_commands::foreground_language();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dictation = model.is_some();
     let level = Arc::new(AtomicU8::new(0));
     let preview = Arc::new(Mutex::new(String::new()));
     let worker_preview = preview.clone();
@@ -346,6 +394,8 @@ pub fn start_capture(
     }
     *guard = Some(Session {
         anchor,
+        binding,
+        draft_only,
         id,
         level,
         end,
@@ -370,7 +420,12 @@ pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<Option<u8>>
     let mut guard = state.0.lock().map_err(|_| "device")?;
     let session = guard.as_mut().filter(|s| s.id == id).ok_or("expired")?;
     if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
+        // The input place changed: stop the capture so the recorded fragment
+        // can be finished into the original place draft, never into the new
+        // field. stop_capture performs the finalization.
         session.anchor = None;
+        let _ = session.end.send(Finish::Stop);
+        return Ok(None);
     }
     let finished = session.worker.is_finished();
     // The automatic stop marker must survive concurrent level polls.
@@ -383,6 +438,11 @@ pub fn capture_level(state: State<'_, Recorder>, id: u32) -> Outcome<Option<u8>>
         return Ok(None);
     };
     if finished {
+        if session.anchor.is_none() {
+            // The capture already ended for its place; leave it for
+            // stop_capture, which finalizes the fragment into its own draft.
+            return Ok(None);
+        }
         let worker = guard.take().ok_or("expired")?.worker;
         return Err(worker.join().ok().and_then(Result::err).unwrap_or("device"));
     }
@@ -403,22 +463,85 @@ pub async fn stop_capture(
     app: tauri::AppHandle,
     state: State<'_, Recorder>,
     id: u32,
-) -> Outcome<String> {
+) -> Outcome<End> {
     let mut session = state.take(id)?;
     if session.anchor.as_ref().is_some_and(|a| !a.unchanged()) {
         session.anchor = None;
     }
     let _ = session.end.send(Finish::Stop);
     tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
         let text = session
             .worker
             .join()
             .map_err(|_| "device")??
             .ok_or("expired")?;
-        use tauri::Manager;
+        let anchor = session.anchor;
+        let drafts = app.state::<crate::draft_commands::Drafts>();
+        // A changed input place (or an explicit «Continue» on a draft) finishes
+        // the recorded fragment into its own draft, never into the new field.
+        if let Some(binding) = &session.binding {
+            if session.draft_only || anchor.is_none() {
+                if text.trim().is_empty() {
+                    return Ok(End {
+                        text,
+                        place: Some(binding.place().to_string()),
+                        saved: true,
+                        conflict: None,
+                    });
+                }
+                let saved = (|| -> Outcome<i64> {
+                    let store = drafts.lock().map_err(|_| "store")?;
+                    store.finish(binding, &text, crate::draft_commands::now()?)
+                })();
+                return Ok(match saved {
+                    Ok(_) => End {
+                        text,
+                        place: Some(binding.place().to_string()),
+                        saved: true,
+                        conflict: None,
+                    },
+                    Err(conflict) => {
+                        // Edited or deleted draft: never overwrite or resurrect
+                        // it. Preserve the late fragment as its own editable draft.
+                        let fallback = (|| -> Outcome<i64> {
+                            let store = drafts.lock().map_err(|_| "store")?;
+                            store.save(None, "", &text, crate::draft_commands::now()?)
+                        })();
+                        End {
+                            text,
+                            place: Some(binding.place().to_string()),
+                            saved: fallback.is_ok(),
+                            conflict: Some(conflict),
+                        }
+                    }
+                });
+            }
+        }
+        if session.dictation && anchor.is_none() && !text.trim().is_empty() {
+            // The place could not be identified or changed without a stored
+            // place key: keep the fragment as an unassigned editable draft.
+            let saved = (|| -> Outcome<i64> {
+                let store = drafts.lock().map_err(|_| "store")?;
+                store.save(None, "", &text, crate::draft_commands::now()?)
+            })();
+            if saved.is_ok() {
+                return Ok(End {
+                    text,
+                    place: None,
+                    saved: true,
+                    conflict: Some("unplaced"),
+                });
+            }
+        }
         app.state::<crate::delivery::Delivery>()
-            .ready(id, session.anchor);
-        Ok(text)
+            .ready(id, anchor);
+        Ok(End {
+            text,
+            place: None,
+            saved: false,
+            conflict: None,
+        })
     })
     .await
     .map_err(|_| "recognition")?

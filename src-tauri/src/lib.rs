@@ -67,6 +67,7 @@ pub use scriba_speech::{SpeechEngine, SpeechError, Vosk};
 pub mod audio;
 pub mod drafts;
 pub mod models;
+pub mod place;
 pub mod gesture;
 pub mod insertion;
 pub mod translation;

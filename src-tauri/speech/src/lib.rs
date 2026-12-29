@@ -122,6 +122,19 @@ impl Vosk {
     }
 }
 
+fn parse_segment(bytes: &[u8], key: &str) -> Result<String, SpeechError> {
+    let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| RecognitionFailed)?;
+    // Vosk answers an empty partial result right after an endpoint with
+    // `{"text": ""}` instead of `{"partial": ""}`; a missing segment key
+    // means "nothing to say" and must not abort the dictation.
+    Ok(data
+        .get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .trim()
+        .to_owned())
+}
+
 fn read_segment(rec: &Owned, read: ReadText, key: &str) -> Result<String, SpeechError> {
     // The recognizer owns the returned C string until the next API call.
     let json = unsafe { read(rec.0) };
@@ -129,12 +142,7 @@ fn read_segment(rec: &Owned, read: ReadText, key: &str) -> Result<String, Speech
         return Err(RecognitionFailed);
     }
     let bytes = unsafe { CStr::from_ptr(json) }.to_bytes();
-    let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| RecognitionFailed)?;
-    Ok(data[key]
-        .as_str()
-        .ok_or(RecognitionFailed)?
-        .trim()
-        .to_owned())
+    parse_segment(bytes, key)
 }
 
 fn append(text: &mut String, segment: &str) {
@@ -195,6 +203,24 @@ impl SpeechEngine for Vosk {
         let mut stream = self.stream()?;
         stream.push(samples)?;
         stream.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_segment, SpeechError};
+
+    #[test]
+    fn a_partial_result_without_partial_is_an_empty_segment() {
+        // Vosk returns this shape right after an endpoint with no new speech.
+        assert_eq!(parse_segment(br#"{"text": ""}"#, "partial"), Ok(String::new()));
+        assert_eq!(parse_segment(br#"{"text": " hello "}"#, "text"), Ok("hello".into()));
+        assert_eq!(parse_segment(br#"{"partial": "hi"}"#, "partial"), Ok("hi".into()));
+        assert_eq!(
+            parse_segment("{\"partial\": \"при\"}".as_bytes(), "partial"),
+            Ok("при".into())
+        );
+        assert_eq!(parse_segment(b"not json", "partial"), Err(SpeechError::RecognitionFailed));
     }
 }
 pub mod vulkan;

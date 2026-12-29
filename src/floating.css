@@ -1,4 +1,4 @@
-.float-mic,.float-panel {background:#292444ec;color:white;box-sizing:border-box}
+.float-mic,.float-panel {background:rgb(41 36 68 / var(--float-alpha, .72));color:white;box-sizing:border-box}
 .float-mic {border-radius:50%;width:48px;height:48px;justify-content:center;opacity:.82;background:#6244eb}
 .float-mic:enabled:hover {background:#5631ef;opacity:1}
 .float-panel {padding:8px 12px;border-radius:16px;height:112px}

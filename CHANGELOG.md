@@ -12,7 +12,7 @@
 - Горячие клавиши, удержание, отмена по Esc, трей и автозапуск. / Hotkeys, push-to-talk, Esc cancel, tray and autostart.
 - Режимы оформления «дословный», «стандартный», «умный», словарь замен с импортом и экспортом, голосовые команды на двух языках. / Verbatim, standard and smart formatting modes, a replacement dictionary with import/export, bilingual voice commands.
 - Зашифрованные Windows DPAPI черновики, независимые места ввода (приложение, окно, чат, вкладка, документ), восстановление после сбоя, срок хранения, инкогнито. / DPAPI-encrypted drafts, independent input places (app, window, chat, tab, document), crash recovery, retention and incognito.
-- Безопасная вставка в стандартные Win32 Edit-поля с повторной проверкой адресата, подтверждением смены выделения и ручным копированием для поддерживаемых только вручную полей. / Safe insertion into standard Win32 Edit fields with target re-check, selection-change confirmation and manual copy for unsupported fields.
+- Безопасная вставка в стандартные Win32 Edit- и RichEdit-поля с повторной проверкой адресата, подтверждением смены выделения и ручным копированием для поддерживаемых только вручную полей. / Safe insertion into standard Win32 Edit and RichEdit fields with target re-check, selection-change confirmation and manual copy for unsupported fields.
 - История последних 50 диктовок с шифрованием, очисткой и отключением. / History of the latest 50 dictations with encryption, clearing and opt-out.
 - Перевод RU ↔ EN по раскладке через локальный OPUS-MT. / RU ↔ EN layout translation via local OPUS-MT.
 - Мастер первого запуска, профиль Lite, менеджер моделей, диагностика без текстов диктовок. / First-run wizard, Lite profile, model manager and diagnostics without transcripts.

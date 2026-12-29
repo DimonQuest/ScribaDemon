@@ -10,7 +10,14 @@ test("language follows Windows unless manually selected", () => {
   assert.equal(locale("ru", "en-US"), "ru");
 });
 
-import { readAppearance } from "../src/appearance.ts";
+import { floatingAlpha, readAppearance } from "../src/appearance.ts";
+
+test("floating panel follows opacity but stays translucent", () => {
+  assert.equal(floatingAlpha(90), 0.72);
+  assert.equal(floatingAlpha(40), 0.32);
+  assert.equal(floatingAlpha(100), 0.8);
+  assert.equal(floatingAlpha(10), 0.3);
+});
 
 test("saved appearance survives restart and invalid data resets to safe defaults", () => {
   const saved = { language: "en", theme: "graphite", opacity: 85 };

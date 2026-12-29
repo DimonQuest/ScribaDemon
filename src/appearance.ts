@@ -8,6 +8,12 @@ export type Appearance = {
   opacity: number;
 };
 
+/** Floating panel opacity: follows the panel setting but stays translucent. */
+export function floatingAlpha(opacity: number) {
+  const value = Math.max(0.3, Math.min(1, (opacity / 100) * 0.8));
+  return Math.round(value * 100) / 100;
+}
+
 export function readAppearance(raw: string | null): Appearance {
   let prefs;
   try { prefs = JSON.parse(raw ?? "null"); } catch { prefs = null; }

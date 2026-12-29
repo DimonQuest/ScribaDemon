@@ -1,9 +1,11 @@
 import {useEffect, useRef, useState} from "react";
+import type {CSSProperties} from "react";
 import {invoke,isTauri} from "@tauri-apps/api/core";
 import {Icon} from "./Icon";
 import {overlayView,type Mode} from "./overlay";
 import type {Capture} from "./recording";
 import {directionLabel} from "./translation";
+import {floatingAlpha, readAppearance} from "./appearance";
 import "./floating.css";
 
 type Status = {snapshot: Capture; mode: Mode; ru: boolean; usage?: string};
@@ -71,7 +73,21 @@ export function Floating(){
   const [state,setState]=useState<Status>({snapshot:{phase:"off",level:0},mode:"keys",ru:false});
   const [dismissed,setDismissed]=useState(false);
   const [seconds,setSeconds]=useState(0);
+  const [appearance,setAppearance]=useState(() => {
+    try { return readAppearance(localStorage.getItem("scribademon.appearance")); }
+    catch { return readAppearance(null); }
+  });
   const channel=useRef<BroadcastChannel|null>(null);
+  const textRef=useRef<HTMLDivElement|null>(null);
+  useEffect(()=>{
+    const sync=(event:StorageEvent)=>{
+      if (event.key!=="scribademon.appearance") return;
+      try { setAppearance(readAppearance(localStorage.getItem("scribademon.appearance"))); }
+      catch { setAppearance(readAppearance(null)); }
+    };
+    window.addEventListener("storage",sync);
+    return ()=>window.removeEventListener("storage",sync);
+  },[]);
   useEffect(()=>{
     const c=new BroadcastChannel(bus);
     channel.current=c;
@@ -99,10 +115,15 @@ export function Floating(){
     const id=setInterval(()=>setSeconds(Math.floor((Date.now()-start)/1000)),500);
     return ()=>clearInterval(id);
   },[phase]);
+  useEffect(()=>{
+    const node=textRef.current;
+    if (node) node.scrollTop=node.scrollHeight;
+  },[text,preview,error]);
   const send=(cmd:string)=>channel.current?.postMessage(cmd);
+  const alphaStyle={"--float-alpha": floatingAlpha(appearance.opacity)} as CSSProperties;
   if(view==="hidden") return null;
   if(view==="button") return <button className="float-mic" title={usage || undefined} aria-label={t("Начать диктовку","Start dictation") + (usage ? `. ${usage}` : "")} onClick={()=>send("toggle")}><Icon name="mic"/></button>;
-  return <div className="float-panel" title={usage || undefined}>
+  return <div className="float-panel" title={usage || undefined} style={alphaStyle}>
     <div>
       {phase==="recording" && <button onClick={()=>send("toggle")}>{t("Стоп","Stop")}</button>}
       <strong>{phase==="processing" ? t("Обработка…","Processing…") :
@@ -112,7 +133,7 @@ export function Floating(){
       {usage && <small className="float-api" title={usage} aria-label={usage}>API</small>}
       <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
     </div>
-    {text || preview || error ? <div className="float-text">{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text || preview}
+    {text || preview || error ? <div className="float-text" ref={textRef}>{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text || preview}
       {text && translation && <small className="float-direction">{directionLabel(translation,t)}</small>}</div> :
       <div className="float-level">{Array.from({length:24},(_,i)=><i key={i} style={{height:2+Math.min(100,level)*(.12+.26*Math.cos(i*2)**2)}}/>)}{Math.round(level)}%</div>}
   </div>;

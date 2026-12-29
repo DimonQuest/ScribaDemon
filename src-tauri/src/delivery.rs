@@ -170,26 +170,34 @@ struct Native {
     place: Option<String>,
 }
 
-impl Editor for Native {
-    fn focused(&self) -> Option<Field> {
+/// Windows edit controls that accept the standard Unicode Edit/RichEdit
+/// messages, so insertion can be verified without keystrokes or clipboard
+/// changes. `RichEditD2DPT` is the text control of Windows 11 Notepad and
+/// WinUI RichEditBox.
+fn editable_control_class(name: &str) -> bool {
+    matches!(
+        name,
+        "Edit" | "RichEdit20W" | "RichEdit50W" | "RichEditD2DPT"
+    )
+}
+
+impl Native {
+    fn field(&self, check_place: bool) -> Option<Field> {
         let id = identity()?;
         if self.expected.is_some_and(|expected| id != expected) {
             return None;
         }
-        if let Some(place) = &self.place {
-            if current_place().as_deref() != Some(place.as_str()) {
-                return None;
+        if check_place {
+            if let Some(place) = &self.place {
+                if current_place().as_deref() != Some(place.as_str()) {
+                    return None;
+                }
             }
         }
         let hwnd = id.0 as HWND;
-        let mut class = [0u16; 64];
+        let editable = class_name(hwnd).is_some_and(|name| editable_control_class(&name));
         let style = unsafe {
-            let count = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
-            if count != 4
-                || !class[..4].iter().copied().eq("Edit".encode_utf16())
-                || IsWindowVisible(hwnd) == 0
-                || IsWindowUnicode(hwnd) == 0
-            {
+            if !editable || IsWindowVisible(hwnd) == 0 || IsWindowUnicode(hwnd) == 0 {
                 return None;
             }
             GetWindowLongW(hwnd, GWL_STYLE)
@@ -215,19 +223,29 @@ impl Editor for Native {
             protected: false,
         })
     }
+}
+
+impl Editor for Native {
+    fn focused(&self) -> Option<Field> {
+        self.field(true)
+    }
 
     fn replace(&mut self, field: Field, text: &str) -> bool {
         let encoded: Vec<_> = text.encode_utf16().chain([0]).collect();
         let hwnd = field.identity.0 as HWND;
         // The check and the write address the exact same control. Never send
         // keystrokes or search for a different recipient after a timeout.
-        if self.focused() != Some(field)
+        if self.field(true) != Some(field)
             || message(hwnd, EM_REPLACESEL, 1, encoded.as_ptr() as isize).is_none()
         {
             return false;
         }
         let end = field.selection.0 + encoded.len() - 1;
-        self.focused().is_some_and(|after| {
+        // The write itself may change the document name/state used inside the
+        // place key (for example an unsaved marker or a «modified» label), so
+        // confirmation checks the Win32 identity and selection without
+        // re-reading the place.
+        self.field(false).is_some_and(|after| {
             after.identity == field.identity
                 && after.selection == (end, end)
                 && after.length == field.length - field.selection.1 + end
@@ -576,7 +594,7 @@ pub async fn deliver_capture(
 
 #[cfg(test)]
 mod tests {
-    use super::confirm_allowed;
+    use super::{confirm_allowed, editable_control_class};
 
     #[test]
     fn confirmation_requires_the_app_window_and_rechecks_the_place() {
@@ -587,5 +605,15 @@ mod tests {
         assert!(!confirm_allowed(None, "place:a", false));
         assert!(!confirm_allowed(Some("place:b"), "place:a", false));
         assert!(!confirm_allowed(Some("place:a"), "place:a", false));
+    }
+
+    #[test]
+    fn edit_and_richedit_classes_are_supported_controls() {
+        for class in ["Edit", "RichEdit20W", "RichEdit50W", "RichEditD2DPT"] {
+            assert!(editable_control_class(class), "{class}");
+        }
+        for class in ["RichEdit20A", "Chrome_WidgetWin_1", "NotepadTextBox", ""] {
+            assert!(!editable_control_class(class), "{class}");
+        }
     }
 }

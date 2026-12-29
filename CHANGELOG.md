@@ -2,6 +2,13 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/); версии следуют [SemVer](https://semver.org/lang/ru/). / Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## Не выпущено / Unreleased
+
+- Правый Ctrl запускает и завершает диктовку одиночным нажатием; быстрые двойные нажатия считаются одним переключателем. / Right Ctrl starts and stops dictation with a single tap; quick double taps count as one toggle.
+- Автоматическая вставка в поля без поддержки Edit/RichEdit (браузеры, мессенджеры) одним Ctrl+V через буфер обмена; поля паролей и неизвестные адресаты остаются вручную. / Automatic insertion into non-Edit/RichEdit fields (browsers, messengers) via one Ctrl+V through the clipboard; password fields and unknown targets stay manual.
+- Плавающее окно: полупрозрачный фон по настройке панелей, автопрокрутка к последним словам, правка невставленного результата с сохранением в черновик места, конкретный текст ошибки записи. / Floating window: semi-transparent background following panel opacity, auto-scroll to the latest words, editing of an undelivered result saved to the place draft, specific capture error text.
+- Стабильнее завершение записи: гонка опроса уровня больше не превращает автоостановку в ошибку «device», кратковременный сбой UI Automation не завершает диктовку. / More reliable capture completion: a level-poll race no longer turns an automatic stop into a "device" error, and a transient UI Automation failure no longer ends dictation.
+
 ## 1.0.0 — кандидат на выпуск (release candidate), 2026-12-28
 
 Публичный выпуск не создан. Кандидат подготовлен для финальной проверки; аппаратные и ручные сценарии из [отчёта о готовности](docs/release-readiness.md) ещё не выполнены. / No public release has been created. This candidate is prepared for final verification; hardware and manual scenarios from the [release-readiness report](docs/release-readiness.md) are still open.

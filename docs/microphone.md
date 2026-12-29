@@ -8,6 +8,8 @@
 
 Если во время диктовки переключиться в другое приложение, захват останавливается, а уже записанный фрагмент сохраняется в черновике исходного места ввода и не вставляется в новое поле. На страницах «Главная», «Диктовка» и «Микрофон» доступна панель черновика места с правкой, «Продолжить», «Вставить» и «Удалить»; микрофон остаётся выключенным до явного запуска. Подробности и ограничения — в [описании черновиков](drafts.md).
 
+Плавающее окно микрофона полупрозрачное: прозрачность следует настройке «Внешний вид → Непрозрачность панелей». Во время диктовки текст в нём прокручивается к последним словам. Если результат не вставлен автоматически (черновик места или неподтверждённая вставка), его можно исправить прямо в этом окне — правки сохраняются в черновик места.
+
 ## Проверка на оборудовании
 
 С согласия владельца устройства проверьте поступление сигнала после явного нажатия кнопки, выключение индикатора Windows при остановке и отмене, доступность другого приложения сразу после остановки, обработку отключения USB-микрофона и запрета доступа Windows. Сравните результаты двух коротких диктовок на русском и английском с соответствующими моделями. Автотесты используют синтетические буферы и не открывают устройство.
@@ -20,12 +22,14 @@ Press Start dictation, speak, then Stop and transcribe. Select the resulting tex
 
 Switching to another application during dictation stops the capture and saves the recorded fragment to the draft of its original input place; nothing is inserted into the new field. Home, Dictation and Microphone show the place draft panel with editing, Continue, Insert and Delete; the microphone stays off until an explicit start. See [drafts](drafts.md) for behavior and limits.
 
+The floating microphone window is semi-transparent and follows Appearance → Panel opacity. While dictating, its text scrolls to the latest words. A result that was not inserted automatically (a place draft or an unconfirmed insertion) can be edited right in that window; edits are saved to the place draft.
+
 ## Горячие клавиши
 
-Дважды нажмите и отпустите правый Ctrl для запуска или завершения диктовки. Нажатия должны быть короче 300 мс с интервалом до 450 мс между отпусканиями. Esc отменяет сеанс. В разделе «Горячие клавиши» можно отключить обработку клавиш, включить запись при удержании правого Ctrl дольше 400 мс или назначить F6–F11 отдельно либо с Ctrl, Alt или Shift. Сочетания проверяются через регистрацию в Windows. Конфликты внутри конкретного редактора Windows не обнаруживает. Win+H остаётся системным.
+Нажмите и отпустите правый Ctrl для запуска или завершения диктовки. Короткое нажатие (до 300 мс) срабатывает после окна 450 мс; быстрые двойные нажатия считаются одним переключателем. Esc отменяет сеанс. В разделе «Горячие клавиши» можно отключить обработку клавиш, включить запись при удержании правого Ctrl дольше 400 мс или назначить F6–F11 отдельно либо с Ctrl, Alt или Shift. Сочетания проверяются через регистрацию в Windows. Конфликты внутри конкретного редактора Windows не обнаруживает. Win+H остаётся системным.
 
 При захвате значок в трее меняется на красную точку. Основное окно при вызове из трея не получает фокус. Чтобы увидеть результат, откройте приложение. Проверьте копирование и вставку через Ctrl+C и Ctrl+V в тестовом документе, отсутствие записи после Esc, отказ назначения уже зарегистрированного сочетания и отключение после перезапуска. Проверка на клавиатуре и микрофоне требует явного запуска пользователем.
 
 ## Keyboard shortcuts
 
-Double-tap right Ctrl to start or stop. Esc cancels an active session. Use Shortcuts to disable global controls, enable right Ctrl push-to-talk (400 ms), or select F6–F11 alone or with Ctrl, Alt or Shift. Windows detects conflicts with other registered global shortcuts. Application-local shortcuts may still conflict. Win+H remains unchanged. A red tray dot indicates active capture. Open the window to view the result.
+Tap and release right Ctrl to start or stop; a short tap fires after a 450 ms pairing window and quick double taps count as one toggle. Esc cancels an active session. Use Shortcuts to disable global controls, enable right Ctrl push-to-talk (400 ms), or select F6–F11 alone or with Ctrl, Alt or Shift. Windows detects conflicts with other registered global shortcuts. Application-local shortcuts may still conflict. Win+H remains unchanged. A red tray dot indicates active capture. Open the window to view the result.

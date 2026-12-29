@@ -6,6 +6,7 @@
 .float-panel button {background:#6953e7;padding:6px 12px}
 .float-panel button:enabled:hover {background:#5940d9}
 .float-level,.float-text {height:52px;margin-top:6px;overflow:auto;overflow-wrap:anywhere}
+textarea.float-text {display:block;width:100%;box-sizing:border-box;padding:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;resize:none}
 .float-direction {display:block;margin-top:2px;font-size:10px;opacity:.8}
 .float-api {font-size:10px;font-weight:600;padding:1px 5px;border-radius:6px;background:#b9a2ff33;color:#e7dcff;margin-left:auto}
 .float-level i {display:block;width:4px;border-radius:3px;background:#b9a2ff;transition:height .1s}

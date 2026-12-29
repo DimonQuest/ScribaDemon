@@ -55,12 +55,28 @@ impl Gesture {
                 self.tap = None;
                 return Some(Action::Start);
             }
-        } else if let Some(start) = self.pressed.take() {
+            return None;
+        }
+        // The key is released: a short press is a tap, a long one is not.
+        if let Some(start) = self.pressed.take() {
             if now - start <= 300 {
                 if self.tap.take().is_some_and(|last| now - last <= 450) {
+                    // A second quick tap belongs to the same press group: one
+                    // toggle, so double-tap habits keep working exactly once.
                     return Some(Action::Toggle);
                 }
                 self.tap = Some(now);
+            } else {
+                // A long press without hold mode is not a tap.
+                self.tap = None;
+            }
+        }
+        // A single tap toggles after the pairing window; a following quick
+        // tap completes the pair earlier instead of toggling twice.
+        if let Some(last) = self.tap {
+            if now - last > 450 {
+                self.tap = None;
+                return Some(Action::Toggle);
             }
         }
         None

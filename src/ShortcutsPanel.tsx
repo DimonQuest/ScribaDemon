@@ -46,12 +46,12 @@ export function Shortcuts({onCommand, t, visible}: Props) {
         <select disabled={busy || !desktop} value={binding.shortcut}
           onChange={event => apply({shortcut:event.target.value, hold:event.target.value !== "off" && binding.hold})}>
           <option value="off">{t("Отключено", "Off")}</option>
-          <option value="right">{t("Двойной правый Ctrl", "Double right Ctrl")}</option>
+          <option value="right">{t("Правый Ctrl", "Right Ctrl")}</option>
           {alternatives.map(name => <option key={name}>{name}</option>)}
         </select>
       </label>
-      <small>{t("Нажмите Esc для отмены записи. Сочетания действуют и в других приложениях.",
-        "Press Esc to cancel recording. Shortcuts work in other applications.")}</small>
+      <small>{t("Одно нажатие — начать диктовку, ещё одно — остановить и вставить. Нажмите Esc для отмены записи. Сочетания действуют и в других приложениях.",
+        "One press starts dictation, another stops it and inserts the text. Press Esc to cancel recording. Shortcuts work in other applications.")}</small>
       {error && <p role="alert">{error === "storage"
         ? t("Настройка действует до перезапуска.", "Setting applies until restart.")
         : t("Не удалось назначить сочетание. Попробуйте другое.", "Cannot register this shortcut. Try another.")}</p>}

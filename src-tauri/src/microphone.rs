@@ -514,7 +514,14 @@ fn capture_level_now(app: &tauri::AppHandle, id: u32) -> Outcome<Option<u8>> {
         let _ = session.end.send(Finish::Stop);
         return Ok(None);
     }
-    let finished = session.worker.is_finished();
+    if session.worker.is_finished() {
+        // The worker stopped on its own: an automatic silence stop, the
+        // 30-minute limit or a failure. The frontend sees `null` and calls
+        // stop_capture, which joins the worker and returns the text or the
+        // actual reason. Taking the session here would let a concurrent poll
+        // report the same event as a spurious "expired"/"device" error.
+        return Ok(None);
+    }
     // The automatic stop marker must survive concurrent level polls.
     let Ok(level) = session
         .level
@@ -524,15 +531,6 @@ fn capture_level_now(app: &tauri::AppHandle, id: u32) -> Outcome<Option<u8>> {
     else {
         return Ok(None);
     };
-    if finished {
-        if session.anchor.is_none() {
-            // The capture already ended for its place; leave it for
-            // stop_capture, which finalizes the fragment into its own draft.
-            return Ok(None);
-        }
-        let worker = guard.take().ok_or("expired")?.worker;
-        return Err(worker.join().ok().and_then(Result::err).unwrap_or("device"));
-    }
     Ok(Some(level))
 }
 
@@ -631,22 +629,6 @@ pub async fn stop_capture(
                             conflict: Some(conflict),
                         }
                     }
-                });
-            }
-        }
-        let anchor_place = anchor.as_ref().and_then(crate::delivery::Anchor::place_key);
-        if session.dictation && anchor_place.is_none() && !text.trim().is_empty() {
-            // The place could not be identified reliably (missing parts or an
-            // ambiguous chat/tab/document) or changed without a stored place
-            // key: keep the fragment as an unassigned editable draft. Nothing
-            // is inserted automatically; the user chooses a draft manually.
-            let saved = save_unplaced(&text, incognito);
-            if saved.is_ok() {
-                return Ok(End {
-                    text,
-                    place: None,
-                    saved: true,
-                    conflict: Some("unplaced"),
                 });
             }
         }

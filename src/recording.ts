@@ -12,6 +12,8 @@ export type Capture = {
   saved?: boolean;
   /** Why the late fragment went into a separate fallback draft. */
   conflict?: string;
+  /** Place whose draft now holds this result (for editing it in the overlay). */
+  draftPlace?: string;
   phase: "off" | "opening" | "testing" | "recording" | "processing";
   level: number;
   text?: string;
@@ -47,8 +49,8 @@ type Backend = {
   cancel(id: number): Promise<void>;
   /** Persists a finished transcript (history). Never called for blank text. */
   record?(text: string): Promise<unknown>;
-  /** Saves an undelivered result into the draft of its original input place. */
-  hold?(id: number, text: string): Promise<unknown>;
+  /** Saves an undelivered result into the draft of its original input place; returns that place. */
+  hold?(id: number, text: string): Promise<string | null>;
 };
 
 export function recording(api: Backend, changed: (next: Capture) => void = () => {}) {
@@ -144,7 +146,7 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
           // as a fallback): never deliver it anywhere, keep the microphone off.
           return show({
             phase:"off", level:0, text, saved: true,
-            ...(place !== undefined ? {place} : {}),
+            ...(place !== undefined ? {place, draftPlace: place} : {}),
             ...(conflict !== undefined ? {conflict} : {}),
           });
         }
@@ -162,6 +164,7 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
         let receipt: Receipt = "manual";
         let translation: TranslationInfo | undefined;
         let enhancement: string | undefined;
+        let draftPlace: string | undefined;
         try {
           if (api.enhance) {
             // The provider choice is exclusive: when external enhancement is
@@ -200,7 +203,8 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
             if ((receipt === "manual" || receipt === "unknown") && api.hold) {
               // Keep the undelivered result in the editable draft of its
               // original place; never insert it into another field.
-              await api.hold(session, rendered).catch(() => {});
+              const held = await api.hold(session, rendered).catch(() => null);
+              if (typeof held === "string" && held) draftPlace = held;
             }
           }
         } catch { receipt = "unknown"; }
@@ -208,7 +212,8 @@ export function recording(api: Backend, changed: (next: Capture) => void = () =>
         show({
           phase:"off", level:0, text, rendered, session, receipt,
           ...(translation ? {translation} : {}),
-          ...(enhancement ? {enhancement} : {})
+          ...(enhancement ? {enhancement} : {}),
+          ...(draftPlace ? {draftPlace} : {})
         });
         // History is best effort: a failed write must not affect the finished transcript.
         if (api.record && rendered.trim()) await api.record(rendered).catch(() => {});

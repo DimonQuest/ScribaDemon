@@ -9,12 +9,30 @@ use std::{
 
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HWND},
-    System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
+    System::{
+        DataExchange::{
+            CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable,
+            OpenClipboard, SetClipboardData,
+        },
+        Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
+        Ole::CF_UNICODETEXT,
+        Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
     UI::{
         Controls::{EM_GETLIMITTEXT, EM_GETPASSWORDCHAR, EM_GETSEL, EM_REPLACESEL},
+        Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V,
+        },
         WindowsAndMessaging::*,
     },
 };
+
+#[link(name = "kernel32")]
+extern "system" {
+    // windows-sys 0.61 does not export GlobalFree; it is only needed when
+    // SetClipboardData fails and the allocated block must be released.
+    fn GlobalFree(hmem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+}
 
 /// True when this application's own window is in the foreground. A prepared
 /// place target may only turn into «confirm» from there (the user returned to
@@ -253,6 +271,180 @@ impl Editor for Native {
     }
 }
 
+/// Opens the clipboard with a few short retries: another process may hold it
+/// for a moment (a browser, a clipboard manager).
+fn open_clipboard() -> bool {
+    for attempt in 0..12 {
+        if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
+            return true;
+        }
+        if attempt < 11 {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+    false
+}
+
+fn clipboard_text() -> Option<String> {
+    unsafe {
+        let handle = GetClipboardData(CF_UNICODETEXT as u32);
+        if handle.is_null() {
+            return None;
+        }
+        let pointer = GlobalLock(handle) as *const u16;
+        if pointer.is_null() {
+            return None;
+        }
+        let mut units = Vec::new();
+        for index in 0..32_000_000usize {
+            let unit = *pointer.add(index);
+            if unit == 0 {
+                break;
+            }
+            units.push(unit);
+        }
+        GlobalUnlock(handle);
+        String::from_utf16(&units).ok()
+    }
+}
+
+/// Replaces the clipboard content with `text`; the caller holds the clipboard.
+fn set_clipboard_text_locked(text: &str) -> bool {
+    unsafe {
+        EmptyClipboard();
+        let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * std::mem::size_of::<u16>());
+        if memory.is_null() {
+            return false;
+        }
+        let pointer = GlobalLock(memory) as *mut u16;
+        if pointer.is_null() {
+            GlobalFree(memory);
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(units.as_ptr(), pointer, units.len());
+        GlobalUnlock(memory);
+        if SetClipboardData(CF_UNICODETEXT as u32, memory).is_null() {
+            GlobalFree(memory);
+            return false;
+        }
+        true
+    }
+}
+
+fn set_clipboard_text(text: &str) -> bool {
+    if !open_clipboard() {
+        return false;
+    }
+    let ok = set_clipboard_text_locked(text);
+    unsafe { CloseClipboard() };
+    ok
+}
+
+fn clear_clipboard() {
+    if open_clipboard() {
+        unsafe {
+            EmptyClipboard();
+            CloseClipboard();
+        }
+    }
+}
+
+/// Sends one Ctrl+V chord; the target is the already verified foreground
+/// window and no other key (Enter, Tab) is touched.
+fn paste_keystroke() -> bool {
+    fn key(key: u16, up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    wScan: 0,
+                    dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+    let events = [
+        key(VK_CONTROL, false),
+        key(VK_V, false),
+        key(VK_V, true),
+        key(VK_CONTROL, true),
+    ];
+    unsafe {
+        SendInput(
+            events.len() as u32,
+            events.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        ) == events.len() as u32
+    }
+}
+
+/// Automatic insertion for controls without the Edit/RichEdit message
+/// interface (browser editors, messengers, custom fields). The verified place
+/// must still hold focus; the text is put on the clipboard and one Ctrl+V is
+/// sent, then the previous clipboard text is restored. Password fields are
+/// refused. No message or confirmation key is sent to the target.
+fn paste_into(target: Identity, place: Option<&str>, text: &str) -> Receipt {
+    if text.trim().is_empty() || text.contains('\0') {
+        return Receipt::Manual;
+    }
+    if identity() != Some(target) {
+        return Receipt::Manual;
+    }
+    if let Some(place) = place {
+        if current_place().as_deref() != Some(place) {
+            return Receipt::Manual;
+        }
+    }
+    if crate::place_capture::focused_is_password() == Some(true) {
+        return Receipt::Manual;
+    }
+    let previous = if unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT as u32) } != 0 {
+        if open_clipboard() {
+            let text = clipboard_text();
+            unsafe { CloseClipboard() };
+            text
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if !set_clipboard_text(text) {
+        return Receipt::Unknown;
+    }
+    // The user may have switched focus while the clipboard was being filled.
+    let same_target = identity() == Some(target)
+        && place.map_or(true, |place| current_place().as_deref() == Some(place));
+    if !same_target {
+        match &previous {
+            Some(old) => {
+                set_clipboard_text(old);
+            }
+            None => clear_clipboard(),
+        }
+        return Receipt::Manual;
+    }
+    let sent = paste_keystroke();
+    std::thread::sleep(Duration::from_millis(180));
+    match &previous {
+        Some(old) => {
+            if !set_clipboard_text(old) {
+                clear_clipboard();
+            }
+        }
+        None => clear_clipboard(),
+    }
+    if sent {
+        Receipt::Inserted
+    } else {
+        Receipt::Unknown
+    }
+}
+
 /// How often the focused place is re-read while recording. The level poll runs
 /// every 100 ms; a bounded rate keeps UI Automation calls from dominating the
 /// capture without missing a chat/tab switch for long.
@@ -306,7 +498,12 @@ impl Anchor {
         if !due {
             return true;
         }
-        self.same_place()
+        // Only a reliably read different place means the place changed.
+        // UI Automation can fail transiently (a timeout while the target is
+        // busy); that must not split a dictation, so retry briefly and treat
+        // an unreadable place as unchanged. Delivery still requires the
+        // strict `confirmed()` check before writing.
+        !self.place_changed()
     }
 
     /// Fresh check used when capture stops or a result is about to be
@@ -316,8 +513,34 @@ impl Anchor {
         identity() == Some(self.id) && self.same_place()
     }
 
+    /// Strict check with short retries, so one transient UI Automation
+    /// failure does not turn an unchanged place into a manual result.
     fn same_place(&self) -> bool {
-        current_place() == self.place.as_ref().map(Place::key)
+        let expected = self.place.as_ref().map(Place::key);
+        for attempt in 0..3 {
+            if current_place() == expected {
+                return true;
+            }
+            if attempt < 2 {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        }
+        false
+    }
+
+    /// Lenient check for the periodic poll: a different readable place stops
+    /// the capture, but an unreadable place cannot prove a change.
+    fn place_changed(&self) -> bool {
+        let expected = self.place.as_ref().map(Place::key);
+        for attempt in 0..2 {
+            match current_place() {
+                place if place == expected => return false,
+                None => return false,
+                Some(_) if attempt == 0 => std::thread::sleep(Duration::from_millis(30)),
+                Some(_) => return true,
+            }
+        }
+        false
     }
 
     pub fn place_key(&self) -> Option<String> {
@@ -331,13 +554,15 @@ impl Anchor {
 
 #[derive(Default)]
 pub struct Delivery {
-    /// Session, its confirmed place key (when the place is known) and the
-    /// destination captured while that place was focused.
-    session: Mutex<Option<(u32, Option<String>, Destination)>>,
+    /// Session, its confirmed place key (when the place is known), the Win32
+    /// identity of that focus and the destination captured while it was
+    /// focused. The identity lets a non-Edit control (browser editor,
+    /// messenger) be pasted into after the same check.
+    session: Mutex<Option<(u32, Option<String>, Identity, Destination)>>,
     /// Last verified destination of a place draft, captured while the input
     /// place itself was focused. A later explicit insert may use it only after
     /// the target is verified again by `Native` and `Destination`.
-    manual: Mutex<Option<(String, Destination)>>,
+    manual: Mutex<Option<(String, Identity, Destination)>>,
     /// Place bindings of normally stopped sessions whose result has not been
     /// delivered yet. A failed delivery finishes the rendered text into the
     /// original draft; a successful one drops the binding.
@@ -358,14 +583,14 @@ impl Delivery {
     pub fn ready(&self, id: u32, anchor: Option<Anchor>) {
         if let Ok(mut slot) = self.session.lock() {
             *slot = anchor
-                // An unknown/ambiguous place never enables automatic delivery.
-                .filter(|a| a.confirmed() && a.place_key().is_some())
+                .filter(|a| a.confirmed())
                 .and_then(|a| {
                     let place = a.place_key();
+                    let identity = a.id;
                     a.initial
                         .join()
                         .ok()
-                        .map(|destination| (id, place, destination))
+                        .map(|destination| (id, place, identity, destination))
                 });
         }
     }
@@ -374,20 +599,35 @@ impl Delivery {
         let Ok(mut slot) = self.session.lock() else {
             return "manual";
         };
-        let Some((session, place, target)) = slot.as_mut() else {
+        let Some((session, place, identity, target)) = slot.as_mut() else {
             return "manual";
         };
         if *session != id {
             return "manual";
         }
-        let receipt = target.write(
-            &mut Native {
-                expected: None,
-                place: place.clone(),
-            },
-            text,
-            confirm,
-        );
+        let receipt = if target.targeted() {
+            if place.is_none() {
+                // Edit/RichEdit insertion still requires a reliably identified
+                // input place: an ambiguous chat/tab/document stays manual.
+                Receipt::Manual
+            } else {
+                target.write(
+                    &mut Native {
+                        expected: None,
+                        place: place.clone(),
+                    },
+                    text,
+                    confirm,
+                )
+            }
+        } else {
+            // The captured control has no Edit/RichEdit message interface
+            // (a browser editor, a messenger input, a custom control): paste
+            // at the caret of the same focus-verified field instead of giving
+            // up. The Win32 identity (window, element, thread, process) is the
+            // verification; the place, when known, is checked too.
+            paste_into(*identity, place.as_deref(), text)
+        };
         if receipt != Receipt::Confirm {
             *slot = None;
         }
@@ -417,16 +657,17 @@ impl Delivery {
         if anchor.place_key().as_deref() != Some(place) {
             return false;
         }
+        let identity = anchor.id;
         let Ok(target) = anchor.initial.join() else {
             return false;
         };
-        if current_place().as_deref() != Some(place) || !target.targeted() {
+        if current_place().as_deref() != Some(place) {
             return false;
         }
         let Ok(mut slot) = self.manual.lock() else {
             return false;
         };
-        *slot = Some((place.to_owned(), target));
+        *slot = Some((place.to_owned(), identity, target));
         true
     }
 
@@ -445,16 +686,17 @@ impl Delivery {
                 if anchor.place_key().as_deref() != Some(place) {
                     return "manual";
                 }
+                let identity = anchor.id;
                 let Ok(target) = anchor.initial.join() else {
                     return "unknown";
                 };
-                if current_place().as_deref() != Some(place) || !target.targeted() {
+                if current_place().as_deref() != Some(place) {
                     return "manual";
                 }
                 let Ok(mut slot) = self.manual.lock() else {
                     return "manual";
                 };
-                *slot = Some((place.to_owned(), target));
+                *slot = Some((place.to_owned(), identity, target));
             } else {
                 if !confirm_allowed(current_place().as_deref(), place, foreground_is_ours()) {
                     return "manual";
@@ -463,7 +705,7 @@ impl Delivery {
                     return "manual";
                 };
                 return match slot.as_ref() {
-                    Some((pending, _)) if pending == place => "confirm",
+                    Some((pending, _, _)) if pending == place => "confirm",
                     _ => "manual",
                 };
             }
@@ -471,20 +713,24 @@ impl Delivery {
         let Ok(mut slot) = self.manual.lock() else {
             return "manual";
         };
-        let Some((pending, target)) = slot.as_mut() else {
+        let Some((pending, identity, target)) = slot.as_mut() else {
             return "manual";
         };
         if pending != place {
             return "manual";
         }
-        let receipt = target.write(
-            &mut Native {
-                expected: None,
-                place: Some(place.to_owned()),
-            },
-            text,
-            confirm,
-        );
+        let receipt = if target.targeted() {
+            target.write(
+                &mut Native {
+                    expected: None,
+                    place: Some(place.to_owned()),
+                },
+                text,
+                confirm,
+            )
+        } else {
+            paste_into(*identity, Some(place), text)
+        };
         if receipt != Receipt::Confirm {
             *slot = None;
         }
@@ -527,25 +773,44 @@ pub async fn insert_place_draft(
 /// Finishes a rendered result that could not be delivered into the draft of
 /// its original place. The binding taken at dictation start keeps the rules:
 /// an edited or deleted draft is never overwritten or restored; the fragment
-/// is preserved as a separate draft instead. Returns whether text was stored.
+/// is preserved as a separate draft instead. Returns the place whose draft now
+/// holds the text, or `None` when it went into an unassigned/fallback draft.
 #[tauri::command]
 pub fn hold_place_draft(
     app: tauri::AppHandle,
     id: u32,
     text: String,
-) -> Result<bool, &'static str> {
+) -> Result<Option<String>, &'static str> {
     use tauri::Manager;
     let binding = app.state::<Delivery>().take_binding(id);
     let Some(binding) = binding else {
-        return Ok(false);
+        if text.trim().is_empty() {
+            return Ok(None);
+        }
+        // No place binding (an unidentified input place): keep the fragment
+        // as an unassigned editable draft instead of losing it.
+        let drafts = app.state::<crate::draft_commands::Drafts>();
+        let memory = app.state::<crate::draft_commands::SessionDrafts>();
+        let history = app.state::<crate::history_commands::History>();
+        let incognito = crate::draft_commands::incognito(&history).unwrap_or(true);
+        if incognito {
+            memory.lock().map_err(|_| "store")?.save(None, "", &text, 0)?;
+        } else {
+            drafts
+                .lock()
+                .map_err(|_| "store")?
+                .save(None, "", &text, 0, scribademon::unix_now()?)?;
+        }
+        return Ok(None);
     };
     if text.trim().is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let drafts = app.state::<crate::draft_commands::Drafts>();
     let memory = app.state::<crate::draft_commands::SessionDrafts>();
     let history = app.state::<crate::history_commands::History>();
     let incognito = crate::draft_commands::incognito(&history).unwrap_or(true);
+    let place = binding.place().to_string();
     let saved = if binding.in_memory() {
         memory.lock().map_err(|_| "store")?.finish(&binding, &text)
     } else if incognito {
@@ -560,7 +825,7 @@ pub fn hold_place_draft(
         )
     };
     match saved {
-        Ok(_) => Ok(true),
+        Ok(_) => Ok(Some(place)),
         Err(_) => {
             let fallback = if binding.in_memory() || incognito {
                 memory.lock().map_err(|_| "store")?.save(None, "", &text, 0)
@@ -573,7 +838,8 @@ pub fn hold_place_draft(
                     scribademon::unix_now()?,
                 )
             };
-            Ok(fallback.is_ok())
+            fallback?;
+            Ok(None)
         }
     }
 }

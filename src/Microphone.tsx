@@ -12,6 +12,7 @@ import { hotkeyAction, type ShortcutCommand } from "./shortcuts";
 import { directionLabel, translationNotice } from "./translation";
 import type { TranslationResult } from "./translation";
 import { failureMessage, indicatorText, type ExternalState } from "./external";
+import { captureError } from "./captureErrors";
 
 type Translate = (ru: string, en: string) => string;
 
@@ -44,6 +45,39 @@ export function Microphone({t, page, open, format, commands, dictionary, externa
   const visible = page === "mic" || page === "dictation";
   const [snapshot, setSnapshot] = useState<Capture>({phase:"off", level:0});
   const audio = useRef({suppress:false, pause:0});
+  const draftTimer = useRef<number | undefined>(undefined);
+  function saveEditedDraft(place: string, text: string) {
+    if (draftTimer.current !== undefined) window.clearTimeout(draftTimer.current);
+    draftTimer.current = window.setTimeout(() => {
+      draftTimer.current = undefined;
+      void (async () => {
+        try {
+          const current = await invoke<{title: string; version: number} | null>("place_draft", {place});
+          if (!current) return;
+          await invoke("save_place_draft", {place, title: current.title, text, expectedVersion: current.version});
+        } catch { /* the draft editor reports its own save errors */ }
+      })();
+    }, 400);
+  }
+  function editTranscript(text: string) {
+    const current = recorder.state();
+    if (current.phase !== "off" || current.delivering) return;
+    if (current.receipt === "inserted" || current.receipt === "confirm") return;
+    setSnapshot(previous => previous.phase === "off" && previous.session === current.session
+      ? {...previous, text, rendered: text}
+      : previous);
+    const session = current.session;
+    if (session !== undefined) {
+      setUnsent(previous => {
+        if (!previous.has(session)) return previous;
+        const next = new Map(previous);
+        next.set(session, text);
+        return next;
+      });
+    }
+    const place = current.draftPlace ?? (current.saved ? current.place : undefined);
+    if (place) saveEditedDraft(place, text);
+  }
   const [recorder] = useState(() => recording({
     start: (device, model, place) => invoke("start_capture", {device, model, ...audio.current, place: place ?? null}),
     level: id => invoke("capture_level", {id}),
@@ -62,7 +96,7 @@ export function Microphone({t, page, open, format, commands, dictionary, externa
     translate: (session, text) => invoke<TranslationResult>("translate_text", {session, text}),
     deliver: (id, text, confirm) => invoke("deliver_capture", {id,text,confirm}),
     stop: id => invoke("stop_capture", {id}),
-    hold: (id, text) => invoke("hold_place_draft", {id, text}),
+    hold: (id, text) => invoke<string | null>("hold_place_draft", {id, text}),
     record: text => invoke("add_history", {text})
   }, next => {
     setSnapshot(next);
@@ -147,23 +181,13 @@ export function Microphone({t, page, open, format, commands, dictionary, externa
   }
   const usage = indicatorText(external, t);
   const speechExternal = external.speech.external;
-  const shortcuts = <><OverlayControl t={t} visible={visible} usage={usage} snapshot={text === undefined ? snapshot : {...snapshot, text: (snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
+  const shortcuts = <><OverlayControl t={t} visible={visible} usage={usage} snapshot={text === undefined ? snapshot : {...snapshot, text: (snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}} action={shortcut} onEdit={editTranscript}/><Shortcuts key="shortcuts" visible={page === "keys"} t={t} onCommand={shortcut}/></>;
   const placePanel = <PlaceDrafts t={t} snapshot={snapshot} busy={busy}
     visible={page === "home" || page === "dictation" || page === "mic"}
     canContinue={speechExternal || Boolean(model.trim())} onContinue={continueDraft}/>;
   if (!visible) return <>{shortcuts}{placePanel}</>;
   const deviceHelp = t("Подключите микрофон, разрешите доступ для классических приложений в параметрах Windows и обновите список.",
     "Reconnect your microphone, allow desktop microphone access in Windows settings and refresh the list.");
-  const errors: Record<string, string> = {
-    duplicate: t("Несколько микрофонов с одним именем. Переименуйте устройство в Windows.", "Duplicate microphone name. Rename the device in Windows."),
-    expired: t("Сеанс завершён. Начните заново.", "Session ended. Start again."),
-    busy: t("Микрофон уже используется. Повторите попытку.", "Microphone busy. Try again."),
-    format: t("Выберите формат 16 бит или 32 бита float в Windows.", "Select 16-bit or 32-bit float format in Windows."),
-    model: t("Укажите локальную папку распакованной модели Vosk.", "Enter the local folder of an extracted Vosk model."),
-    runtime: t("Проверьте установку библиотек Vosk рядом с приложением.", "Check the Vosk libraries next to the application."),
-    recognition: t("Не удалось распознать речь. Проверьте модель.", "Speech recognition failed. Check your model."),
-    limit: t("Превышено 30 минут. Запись сброшена.", "30-minute limit exceeded. Recording discarded.")
-  };
   return <>{shortcuts}{placePanel}<section className="capture">
     {usage && <p className="external-usage" role="status">{usage}</p>}
     <label>{t("Подавлять тихий шум в паузах", "Reduce low noise in pauses")}
@@ -222,7 +246,7 @@ export function Microphone({t, page, open, format, commands, dictionary, externa
         {t("Начать диктовку", "Start dictation")}</button>}
     </div>
     {!desktop && <small>{t("Запись доступна в приложении Windows.", "Recording requires the Windows application.")}</small>}
-    {error && <p role="alert">{errors[error] || failureMessage(error, t) || deviceHelp}</p>}
+    {error && <p role="alert">{captureError(error, t) || failureMessage(error, t) || deviceHelp}</p>}
     {preview && phase === "recording" && <div className="transcript">{preview}</div>}
     {text !== undefined && <div role="status"><h3>{t("Расшифровка", "Transcript")}</h3>
       <div className="transcript">{(snapshot.rendered ?? format(text)) || t("Речь не обнаружена.", "No speech detected.")}</div>

@@ -352,6 +352,8 @@ fn parse_title(title: &str, process: &str) -> ParsedTitle {
 
 /// UI Automation names some document controls generically instead of using
 /// the file or page name; such a name must not hide the window-title document.
+/// Unnamed editor tabs (Windows 11 Notepad shows «Текст»/«Без имени») are
+/// generic too: only the window title identifies such a document.
 fn is_generic_document_name(name: &str) -> bool {
     matches!(
         name.trim().to_lowercase().as_str(),
@@ -363,7 +365,53 @@ fn is_generic_document_name(name: &str) -> bool {
             | "web page"
             | "web document"
             | "untitled"
+            | "text"
+            | "документ"
+            | "редактор текста"
+            | "текст"
+            | "без имени"
+            | "новый документ"
     )
+}
+
+/// Removes the editor's modified/unsaved state from a tab or document name
+/// (`chatgpt.txt. Не изменено.` → `chatgpt.txt`), so that editing a document
+/// does not change its input place. Only a known state word after a separator
+/// is removed; a name that is only a state word stays intact.
+fn stable_context_name(raw: &str) -> String {
+    const STATES: [&str; 4] = ["не изменено", "not modified", "изменено", "modified"];
+    let cleaned = clean(raw.to_string());
+    let trimmed = cleaned.trim_end_matches(['.', ' ']);
+    let chars: Vec<char> = trimmed.chars().collect();
+    let lower: Vec<char> = trimmed.chars().flat_map(|c| c.to_lowercase()).collect();
+    for state in STATES {
+        let suffix: Vec<char> = state.chars().collect();
+        if lower.len() != chars.len() || chars.len() <= suffix.len() {
+            continue;
+        }
+        if lower[chars.len() - suffix.len()..] != suffix[..] {
+            continue;
+        }
+        let mut head: Vec<char> = chars[..chars.len() - suffix.len()].to_vec();
+        while head.last().is_some_and(|c| c.is_whitespace()) {
+            head.pop();
+        }
+        if !head
+            .last()
+            .is_some_and(|c| matches!(c, '.' | '—' | '–' | '|' | '·'))
+        {
+            continue;
+        }
+        while head.last().is_some_and(|c| {
+            c.is_whitespace() || matches!(c, '.' | '—' | '–' | '|' | '·')
+        }) {
+            head.pop();
+        }
+        if head.iter().any(|c| !c.is_whitespace()) {
+            return head.iter().collect::<String>().trim().to_string();
+        }
+    }
+    cleaned
 }
 
 fn split_app_suffix(title: &str) -> Option<(&str, &str)> {
@@ -438,12 +486,22 @@ fn app_matches(process: &str, suffix: &str) -> bool {
 /// Drops UI Automation contexts that merely repeat the window title or the
 /// application name: they do not narrow the place inside the window.
 fn normalize_context(context: &Context, title: &str, process: &str) -> Option<Context> {
-    let name = clean(context.title.clone());
+    // Unread counters in tab titles («(3) Telegram») are decorations like in
+    // window titles; the editor's modified state is stripped afterwards.
+    let name = stable_context_name(&stable_title(&clean(context.title.clone())));
     if name.is_empty() {
         return None;
     }
     let lower = name.to_lowercase();
     if is_app_label(&name, process) || lower == title.to_lowercase() {
+        return None;
+    }
+    // An unnamed editor tab («Текст», «Без имени») does not distinguish one
+    // document from another; the window title is the better identity and is
+    // already normalized against unsaved markers.
+    if matches!(context.kind, ContextKind::Tab | ContextKind::Document)
+        && is_generic_document_name(&name)
+    {
         return None;
     }
     let resource = context
@@ -660,6 +718,60 @@ mod tests {
         assert_eq!(key("Telegram"), key("*Telegram"));
         assert_eq!(key("Telegram"), key("Telegram [4]"));
         assert_eq!(key("Telegram"), key("Telegram*"));
+    }
+
+    #[test]
+    fn modified_state_in_a_tab_name_does_not_split_the_place() {
+        // Named document: the tab keeps its name without the state suffix.
+        let stored = for_process(
+            "notepad.exe",
+            "chatgpt.txt — Блокнот",
+            context(ContextKind::Tab, "chatgpt.txt. Не изменено.", None),
+        );
+        let edited = for_process(
+            "notepad.exe",
+            "*chatgpt.txt — Блокнот",
+            context(ContextKind::Tab, "chatgpt.txt. Изменено.", None),
+        );
+        let Decision::Place(first) = classify(stored) else {
+            panic!("expected a named tab place");
+        };
+        let Decision::Place(second) = classify(edited) else {
+            panic!("expected a named tab place");
+        };
+        assert_eq!(first.key(), second.key());
+        assert_eq!(first.label(), "notepad.exe — chatgpt.txt");
+
+        // Untitled placeholder tab: the window title names the document and is
+        // itself stable across the unsaved marker.
+        let untitled = for_process(
+            "notepad.exe",
+            "Без имени — Блокнот",
+            context(ContextKind::Tab, "Текст. Не изменено.", None),
+        );
+        let untitled_edited = for_process(
+            "notepad.exe",
+            "*Без имени — Блокнот",
+            context(ContextKind::Tab, "Текст. Изменено.", None),
+        );
+        let Decision::Place(first) = classify(untitled) else {
+            panic!("expected a window-title place");
+        };
+        let Decision::Place(second) = classify(untitled_edited) else {
+            panic!("expected a window-title place");
+        };
+        assert_eq!(first.key(), second.key());
+    }
+
+    #[test]
+    fn a_document_really_named_modified_keeps_its_name() {
+        assert_eq!(super::stable_context_name("Modified"), "Modified");
+        assert_eq!(super::stable_context_name("my-modified"), "my-modified");
+        assert_eq!(super::stable_context_name("notes.txt"), "notes.txt");
+        assert_eq!(
+            super::stable_context_name("notes.txt. Not modified."),
+            "notes.txt"
+        );
     }
 
     #[test]

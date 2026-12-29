@@ -6,13 +6,15 @@ import {overlayView,type Mode} from "./overlay";
 import type {Capture} from "./recording";
 import {directionLabel} from "./translation";
 import {floatingAlpha, readAppearance} from "./appearance";
+import {captureError} from "./captureErrors";
 import "./floating.css";
 
 type Status = {snapshot: Capture; mode: Mode; ru: boolean; usage?: string};
 const bus = "scriba-overlay";
+type EditMessage = {type:"edit"; text:string};
 type Translate = (ru:string,en:string)=>string;
-export function OverlayControl({t,visible,snapshot,usage,action}:{
-  t:Translate; visible:boolean; snapshot:Capture; usage?: string; action:(command:"toggle"|"cancel")=>void
+export function OverlayControl({t,visible,snapshot,usage,action,onEdit}:{
+  t:Translate; visible:boolean; snapshot:Capture; usage?: string; action:(command:"toggle"|"cancel")=>void; onEdit?:(text:string)=>void
 }){
   const [mode,setMode]=useState<Mode>(() => {
     const saved=localStorage.getItem("overlay");
@@ -23,8 +25,8 @@ export function OverlayControl({t,visible,snapshot,usage,action}:{
   const channel=useRef<BroadcastChannel|null>(null);
   const ru=t("ru","en")==="ru";
   const send=()=>channel.current?.postMessage({snapshot,mode,ru,usage});
-  const callbacks=useRef({action,send});
-  callbacks.current={action,send};
+  const callbacks=useRef({action,send,edit:onEdit});
+  callbacks.current={action,send,edit:onEdit};
   useEffect(()=>{
     if (!isTauri()) return;
     const c=new BroadcastChannel(bus);
@@ -32,6 +34,9 @@ export function OverlayControl({t,visible,snapshot,usage,action}:{
     c.onmessage=({data})=>{
       if (data==="ready") callbacks.current.send();
       if (data==="toggle" || data==="cancel") callbacks.current.action(data);
+      if (data && typeof data==="object" && data.type==="edit" && typeof data.text==="string") {
+        callbacks.current.edit?.(data.text);
+      }
     };
     return ()=>c.close();
   },[]);
@@ -73,12 +78,15 @@ export function Floating(){
   const [state,setState]=useState<Status>({snapshot:{phase:"off",level:0},mode:"keys",ru:false});
   const [dismissed,setDismissed]=useState(false);
   const [seconds,setSeconds]=useState(0);
+  const [edited,setEdited]=useState<string|null>(null);
   const [appearance,setAppearance]=useState(() => {
     try { return readAppearance(localStorage.getItem("scribademon.appearance")); }
     catch { return readAppearance(null); }
   });
   const channel=useRef<BroadcastChannel|null>(null);
   const textRef=useRef<HTMLDivElement|null>(null);
+  const areaRef=useRef<HTMLTextAreaElement|null>(null);
+  const editingRef=useRef(false);
   useEffect(()=>{
     const sync=(event:StorageEvent)=>{
       if (event.key!=="scribademon.appearance") return;
@@ -96,7 +104,7 @@ export function Floating(){
     return ()=>c.close();
   },[]);
   const {snapshot,mode,ru,usage}=state;
-  const {phase,text,preview,error,level,translation}=snapshot;
+  const {phase,text,preview,error,level,translation,receipt,delivering,session,place}=snapshot;
   const view=overlayView(mode,dismissed ? {phase:"off",level:0} : snapshot);
   const t:Translate=(r,e)=>ru?r:e;
   useEffect(()=>{
@@ -116,10 +124,14 @@ export function Floating(){
     return ()=>clearInterval(id);
   },[phase]);
   useEffect(()=>{
-    const node=textRef.current;
-    if (node) node.scrollTop=node.scrollHeight;
+    const node=areaRef.current ?? textRef.current;
+    if (node && document.activeElement!==node) node.scrollTop=node.scrollHeight;
   },[text,preview,error]);
-  const send=(cmd:string)=>channel.current?.postMessage(cmd);
+  useEffect(()=>{ setEdited(null); },[phase,session,place]);
+  useEffect(()=>{ if (!editingRef.current) setEdited(null); },[text,session,place]);
+  const editable=phase==="off" && !delivering && !error && !!text && receipt!=="inserted" && receipt!=="confirm";
+  const value=edited ?? (text ?? "");
+  const send=(message:string|EditMessage)=>channel.current?.postMessage(message);
   const alphaStyle={"--float-alpha": floatingAlpha(appearance.opacity)} as CSSProperties;
   if(view==="hidden") return null;
   if(view==="button") return <button className="float-mic" title={usage || undefined} aria-label={t("Начать диктовку","Start dictation") + (usage ? `. ${usage}` : "")} onClick={()=>send("toggle")}><Icon name="mic"/></button>;
@@ -133,8 +145,16 @@ export function Floating(){
       {usage && <small className="float-api" title={usage} aria-label={usage}>API</small>}
       <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
     </div>
-    {text || preview || error ? <div className="float-text" ref={textRef}>{error ? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.") : text || preview}
-      {text && translation && <small className="float-direction">{directionLabel(translation,t)}</small>}</div> :
+    {text || preview || error ? (editable ?
+      <>
+        <textarea className="float-text" ref={areaRef} value={value} spellCheck={false}
+          onFocus={()=>{editingRef.current=true}}
+          onBlur={()=>{editingRef.current=false}}
+          onChange={event=>{ setEdited(event.target.value); send({type:"edit", text:event.target.value}); }}/>
+        {text && translation && <small className="float-direction">{directionLabel(translation,t)}</small>}
+      </> :
+      <div className="float-text" ref={textRef}>{error ? (captureError(error,t) ?? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.")) : text || preview}
+        {text && translation && <small className="float-direction">{directionLabel(translation,t)}</small>}</div>) :
       <div className="float-level">{Array.from({length:24},(_,i)=><i key={i} style={{height:2+Math.min(100,level)*(.12+.26*Math.cos(i*2)**2)}}/>)}{Math.round(level)}%</div>}
   </div>;
 }

@@ -69,6 +69,24 @@ pub fn automation(focus: usize, active: usize, process: u32) -> Automation {
     .unwrap_or(Automation::Unavailable)
 }
 
+/// Whether the keyboard focus is a password field according to UI Automation.
+/// `None` means UI Automation could not describe the focus (an unknown
+/// control); callers decide how conservative to be.
+pub fn focused_is_password() -> Option<bool> {
+    let _apartment = apartment()?;
+    let automation: IUIAutomation =
+        unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    if let Ok(automation2) = automation.cast::<IUIAutomation2>() {
+        unsafe {
+            let _ = automation2.SetConnectionTimeout(TIMEOUT_MS);
+            let _ = automation2.SetTransactionTimeout(TIMEOUT_MS);
+        }
+    }
+    let element = unsafe { automation.GetFocusedElement() }.ok()?;
+    let value = unsafe { element.CurrentIsPassword() }.ok()?;
+    Some(value.as_bool())
+}
+
 fn capture(focus: HWND, active: HWND, process: u32) -> Option<Automation> {
     let _apartment = apartment()?;
     let automation: IUIAutomation =

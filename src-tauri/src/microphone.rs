@@ -137,6 +137,27 @@ pub fn local_speech_models(store: State<'_, scribademon::models::Store>) -> Vec<
     models
 }
 
+/// Validates a model folder chosen by the user and reports which engine it
+/// runs: `lite` for a Vosk folder, `balanced` for a GigaAM folder.
+#[tauri::command]
+pub fn speech_model_kind(path: String) -> Outcome<String> {
+    let path = PathBuf::from(path.trim());
+    if crate::gigaam::is_model(&path) {
+        crate::gigaam::check(&path)?;
+        return Ok("balanced".into());
+    }
+    let absolute = matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
+        && path.is_absolute();
+    if !absolute
+        || !path.join("am/final.mdl").is_file()
+        || !path.join("conf/model.conf").is_file()
+    {
+        return Err("model");
+    }
+    Ok("lite".into())
+}
+
 #[tauri::command]
 pub fn microphones() -> Outcome<Vec<String>> {
     Ok(cpal::default_host()

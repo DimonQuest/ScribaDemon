@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod draft_commands;
+mod folders;
 mod gigaam;
 mod external_commands;
 mod history_commands;
@@ -93,6 +94,9 @@ fn main() {
             profiles::set_retention,
             overlay::place_overlay,
             overlay::overlay_drag,
+            overlay::overlay_position,
+            folders::browse_folder,
+            microphone::speech_model_kind,
             gigaam::gigaam_model,
             gigaam::gigaam_prewarm,
             start_hidden, set_start_hidden, autostart, set_autostart,

@@ -6,6 +6,10 @@
 .float-panel button {background:#6953e7;padding:6px 12px}
 .float-panel button.float-start {display:inline-flex;align-items:center;padding:6px 9px}
 .float-panel button:disabled {opacity:.6}
+.float-pin {display:inline-flex;align-items:center;margin:0 2px}
+.float-pin input[type=checkbox] {width:34px;height:20px}
+.float-pin input[type=checkbox]::before {width:14px;height:14px;margin:3px}
+.float-pin input[type=checkbox]:checked::before {transform:translateX(14px)}
 .float-panel button:enabled:hover {background:#5940d9}
 .float-level,.float-text {height:52px;margin-top:6px;overflow:auto;overflow-wrap:anywhere}
 textarea.float-text {display:block;width:100%;box-sizing:border-box;padding:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;resize:none}

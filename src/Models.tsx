@@ -20,6 +20,8 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
   const [pending,setPending]=useState("");
   const [selected,setSelected]=useState(()=>localStorage.getItem("profile.path"));
   const [balanced,setBalanced]=useState<string|null>(null);
+  const [customPath,setCustomPath]=useState("");
+  const [customNote,setCustomNote]=useState("");
   useEffect(()=>{
     if(!pending || !state)return;
     const path=liteModel(pending,state.installed,false);
@@ -41,21 +43,45 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
     const timer=setInterval(refresh,800);
     return ()=>clearInterval(timer);
   },[desktop]);
-  function applyBalanced(){
-    if(!balanced)return;
-    try { localStorage.setItem("profile.path",balanced); }
-    catch { setError("disk"); return; }
-    setSelected(balanced);
+  function useModel(path:string,kind:"lite"|"balanced"){
+    localStorage.setItem("profile.path",path);
+    setSelected(path);
     // Keep the stored profile in sync when onboarding is already complete.
     try {
       const completion=readCompletion(localStorage);
       if(completion.done){
-        const next={...completion, profile:"balanced" as const};
+        const next={...completion, profile:kind};
         saveCompletion(localStorage,next);
         if(desktop)void invoke("set_onboarding",{onboarding:onboardingRecord(next)}).catch(()=>{});
       }
     } catch { /* the chosen path is enough to run */ }
     window.dispatchEvent(new Event("lite-ready"));
+  }
+  function applyBalanced(){
+    if(!balanced)return;
+    try { useModel(balanced,"balanced"); }
+    catch { setError("disk"); }
+  }
+  async function browseModel(){
+    setError("");
+    try {
+      const chosen=await invoke<string|null>("browse_folder",{title:t("Выберите папку модели","Choose the model folder")});
+      if(chosen)setCustomPath(chosen);
+    } catch { setError("disk"); }
+  }
+  async function applyCustom(){
+    const value=customPath.trim();
+    if(!value)return;
+    setError("");
+    setCustomNote("");
+    try {
+      const kind=await invoke<string>("speech_model_kind",{path:value});
+      if(kind!=="lite" && kind!=="balanced")throw new Error("model");
+      useModel(value,kind);
+      setCustomNote(kind==="balanced"
+        ? t("Выбрана модель Balanced (GigaAM, русский).","Balanced model selected (GigaAM, Russian).")
+        : t("Выбрана модель Lite (Vosk).","Lite model selected (Vosk)."));
+    } catch(e){ setError(String(e)); }
   }
   async function act(action:string,value:string){
     setError("");
@@ -68,7 +94,8 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
   }
   const problem=error||state?.error;
   const messages:Record<string,string>={
-    model:t("Проверьте папку модели Vosk.","Check the Vosk model folder."),
+    model:t("Проверьте папку модели Vosk или GigaAM.","Check the Vosk or GigaAM model folder."),
+    engine:t("Не удалось запустить локальный движок распознавания. Проверьте Python и воркер GigaAM.","Could not start the local speech engine. Check the GigaAM Python environment and worker."),
     network:t("Загрузка прервана. Можно продолжить.","Download interrupted. Resume when online."),
     checksum:t("Контрольная сумма неверна. Повторите загрузку.","Checksum mismatch. Try downloading again."),
     disk:t("Проверьте свободное место и доступ к папке.","Check available disk space and permissions."),
@@ -77,19 +104,31 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
   return <div className="model-list">
     <section>
       <h3>{t("Профиль качества","Quality profile")}</h3>
-      <p>{t("Lite использует компактные модели Vosk на CPU. Balanced использует GigaAM v3 CTC для русского языка (около 1,5 ГБ RAM, локальный Python-воркер, без потокового предпросмотра). Quality недоступна в этой версии. Новая модель применяется после окончания сеанса.",
-        "Lite uses compact Vosk models on CPU. Balanced uses GigaAM v3 CTC for Russian (about 1.5 GB RAM, a local Python worker, no streaming preview). Quality is unavailable in this release. Changes apply when the session ends.")}</p>
+      <p>{t("Lite использует компактные модели Vosk на CPU (≈0,3 ГБ RAM). Balanced использует GigaAM v3 CTC для русского языка (≈1,5 ГБ RAM, локальный Python-воркер, без потокового предпросмотра). Quality недоступна в этой версии. Новая модель применяется после окончания сеанса.",
+        "Lite uses compact Vosk models on CPU (≈0.3 GB RAM). Balanced uses GigaAM v3 CTC for Russian (≈1.5 GB RAM, a local Python worker, no streaming preview). Quality is unavailable in this release. Changes apply when the session ends.")}</p>
       {state?.catalog.map(({name})=>{
         const ready=liteModel(name,state.installed,false);
         return <button key={name} disabled={!!state.active} onClick={()=>{
           setPending(name);
           if(!ready)void act("start",name);
-        }}>Lite · {name.includes("-ru-")?"RU":"EN"} · {ready ? selected===ready?t("Выбрано","Selected"):t("Применить","Apply"):t("Скачать и выбрать","Download and select")}</button>
+        }}>Lite · {name.includes("-ru-")?"RU":"EN"} (≈0,3 ГБ RAM) · {ready ? selected===ready?t("Выбрано","Selected"):t("Применить","Apply"):t("Скачать и выбрать","Download and select")}</button>
       })}
       <button disabled={!!state?.active||!balanced} onClick={applyBalanced}
         title={balanced??t("GigaAM не найден на этом компьютере","GigaAM was not found on this computer")}>
-        Balanced · GigaAM v3 CTC · RU · {balanced ? (selected===balanced?t("Выбрано","Selected"):t("Применить","Apply")) : t("Недоступно","Unavailable")}
+        Balanced · GigaAM v3 CTC · RU (≈1,5 ГБ RAM) · {balanced ? (selected===balanced?t("Выбрано","Selected"):t("Применить","Apply")) : t("Недоступно","Unavailable")}
       </button>
+      <small>{t("Модели на диске: Lite RU — 87 МБ, EN — 68 МБ; Balanced GigaAM — 421 МБ (плюс Python-окружение ≈1,7 ГБ, в поставку не входит).",
+        "On disk: Lite RU — 87 MB, EN — 68 MB; Balanced GigaAM — 421 MB (plus the ≈1.7 GB Python environment, not shipped).")}</small>
+      <label>{t("Своя модель: путь к папке","Custom model: folder path")}
+        <input value={customPath} disabled={!desktop} spellCheck={false}
+          placeholder={t("E:\\Models\\vosk-model-ru-0.42 или ...\\work\\cache\\giga","E:\\Models\\vosk-model-ru-0.42 or ...\\work\\cache\\giga")}
+          onChange={e=>{setCustomPath(e.target.value);setCustomNote("")}}/>
+      </label>
+      <div className="actions">
+        <button disabled={!desktop} onClick={()=>void browseModel()}>{t("Обзор…","Browse…")}</button>
+        <button disabled={!desktop||!customPath.trim()} onClick={()=>void applyCustom()}>{t("Заменить модель","Use this model")}</button>
+        {customNote && <small role="status">{customNote}</small>}
+      </div>
       <label>{t("Выгрузка модели из RAM","Unload weights from RAM")}
         <select value={idle} disabled={!desktop} onChange={async e=>{
           const next=e.target.value;

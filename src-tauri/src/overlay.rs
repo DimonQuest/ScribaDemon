@@ -153,6 +153,18 @@ pub fn place_overlay(
     Ok(())
 }
 
+/// Current top-left corner of the overlay window, used when the text panel is
+/// pinned in place with its header switch.
+#[tauri::command]
+pub fn overlay_position(app: AppHandle) -> Option<(i32, i32)> {
+    let overlay = app.get_webview_window("overlay")?;
+    let hwnd = overlay.hwnd().ok()?.0 as isize;
+    unsafe {
+        let mut rect = Rect::default();
+        (GetWindowRect(hwnd, &mut rect) != 0).then_some((rect.left, rect.top))
+    }
+}
+
 const VK_LBUTTON: i32 = 0x01;
 
 /// Follows the mouse while the left button is held, moving the overlay window

@@ -10,7 +10,9 @@
 
 Плавающее окно микрофона полупрозрачное: прозрачность следует настройке «Внешний вид → Непрозрачность панелей». Во время диктовки текст в нём прокручивается к последним словам. Если результат не вставлен автоматически (черновик места или неподтверждённая вставка), его можно исправить прямо в этом окне — правки сохраняются в черновик места. После успешной вставки окно очищается и показывает кнопку микрофона для новой записи; у невставленного результата в заголовке панели есть кнопка микрофона, чтобы сразу начать следующую запись.
 
-Окно можно перетаскивать мышью за заголовок панели или за кнопку микрофона — после перетаскивания оно закрепляется на новом месте, и позиция запоминается. В разделе «Микрофон» у «Плавающего окна» два варианта положения: «У курсора» — окно снова следует за текстовым курсором, и «Закреплено» — остаётся там, куда его перетащили (по умолчанию — в правом нижнем углу). Режим «Только клавиши» скрывает окно.
+Кнопка микрофона всегда появляется у текстового курсора и перемещается вместе с ним. Окно текста открывается там же, где и раньше; его можно перетаскивать мышью за заголовок. Рядом с × в заголовке есть переключатель-закрепка: включён — окно остаётся на месте (при перетаскивании закрепляется там, куда его отпустили, позиция запоминается), выключен — окно снова следует за курсором. После закрытия окна кнопка микрофона опять появляется у курсора. В разделе «Микрофон» у «Плавающего окна» два режима: «У курсора» и «Только клавиши» (скрыть окно).
+
+В разделе «Модели» рядом с профилями указан расход RAM (Lite ≈0,3 ГБ, Balanced ≈1,5 ГБ) и размер моделей на диске. Там же можно указать свою модель: поле «Своя модель: путь к папке», кнопка «Обзор…» открывает выбор папки, «Заменить модель» проверяет папку (Vosk или GigaAM) и делает её активной.
 
 ## Проверка на оборудовании
 
@@ -26,7 +28,9 @@ Switching to another application during dictation stops the capture and saves th
 
 The floating microphone window is semi-transparent and follows Appearance → Panel opacity. While dictating, its text scrolls to the latest words. A result that was not inserted automatically (a place draft or an unconfirmed insertion) can be edited right in that window; edits are saved to the place draft. After a successful insertion the window clears and shows the microphone button for a new recording; an undelivered result keeps a microphone button in the panel header so the next recording can start immediately.
 
-The window can be dragged with the mouse by the panel header or the microphone button; dropping it pins it there and remembers the position. The Floating window section on the Microphone page offers two positions: «У курсора» (At caret) — the window follows the text cursor again, and «Закреплено» (Pinned) — it stays where it was dragged (the default corner if never dragged). «Только клавиши» (Keyboard only) hides the window.
+The microphone button always appears at the text cursor and moves with it. The transcript window opens next to the caret as before and can be dragged by its header. A pin switch next to × in the header pins the window in place: on — it stays where it is (dragging moves and keeps it there; the position is remembered), off — the window follows the cursor again. After the window is closed the microphone button reappears at the cursor. The Floating window section on the Microphone page has two modes: «У курсора» (At caret) and «Только клавиши» (Keyboard only, hides the window).
+
+The Models section shows RAM use next to the profiles (Lite ≈0.3 GB, Balanced ≈1.5 GB) and model sizes on disk. It also accepts a custom model folder: the "Custom model: folder path" field, the "Browse…" button, and "Use this model" validates the Vosk or GigaAM folder and makes it active.
 
 ## Горячие клавиши
 

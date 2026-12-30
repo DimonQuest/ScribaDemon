@@ -2,6 +2,7 @@ import {useEffect, useState} from "react";
 import {invoke, isTauri} from "@tauri-apps/api/core";
 import "./models.css";
 import {liteModel,retention} from "./profiles";
+import {onboardingRecord,readCompletion,saveCompletion} from "./onboarding";
 
 type Status = {
   catalog: {name:string; size:number}[];
@@ -18,6 +19,7 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
   const [idle,setIdle]=useState(()=>String(retention(localStorage.getItem("profile.idle")) ?? "always"));
   const [pending,setPending]=useState("");
   const [selected,setSelected]=useState(()=>localStorage.getItem("profile.path"));
+  const [balanced,setBalanced]=useState<string|null>(null);
   useEffect(()=>{
     if(!pending || !state)return;
     const path=liteModel(pending,state.installed,false);
@@ -28,13 +30,33 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
       setPending("");
     }else if(state.error)setPending("");
   },[pending,state]);
-  const refresh=()=>invoke<Status>("model_status").then(setState).catch(()=>setError("disk"));
+  const refresh=()=>{
+    void invoke<Status>("model_status").then(setState).catch(()=>setError("disk"));
+    if(!desktop)return;
+    void invoke<string|null>("gigaam_model").then(path=>setBalanced(path??null)).catch(()=>setBalanced(null));
+  };
   useEffect(()=>{
     if(!desktop)return;
     void refresh();
     const timer=setInterval(refresh,800);
     return ()=>clearInterval(timer);
   },[desktop]);
+  function applyBalanced(){
+    if(!balanced)return;
+    try { localStorage.setItem("profile.path",balanced); }
+    catch { setError("disk"); return; }
+    setSelected(balanced);
+    // Keep the stored profile in sync when onboarding is already complete.
+    try {
+      const completion=readCompletion(localStorage);
+      if(completion.done){
+        const next={...completion, profile:"balanced" as const};
+        saveCompletion(localStorage,next);
+        if(desktop)void invoke("set_onboarding",{onboarding:onboardingRecord(next)}).catch(()=>{});
+      }
+    } catch { /* the chosen path is enough to run */ }
+    window.dispatchEvent(new Event("lite-ready"));
+  }
   async function act(action:string,value:string){
     setError("");
     try {
@@ -55,7 +77,8 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
   return <div className="model-list">
     <section>
       <h3>{t("Профиль качества","Quality profile")}</h3>
-      <p>{t("Lite использует компактные модели Vosk на CPU. Новая модель применяется после окончания сеанса. Balanced и Quality пока недоступны.","Lite uses small Vosk models on CPU. Changes apply when the session ends. Balanced and Quality are unavailable.")}</p>
+      <p>{t("Lite использует компактные модели Vosk на CPU. Balanced использует GigaAM v3 CTC для русского языка (около 1,5 ГБ RAM, локальный Python-воркер, без потокового предпросмотра). Quality недоступна в этой версии. Новая модель применяется после окончания сеанса.",
+        "Lite uses compact Vosk models on CPU. Balanced uses GigaAM v3 CTC for Russian (about 1.5 GB RAM, a local Python worker, no streaming preview). Quality is unavailable in this release. Changes apply when the session ends.")}</p>
       {state?.catalog.map(({name})=>{
         const ready=liteModel(name,state.installed,false);
         return <button key={name} disabled={!!state.active} onClick={()=>{
@@ -63,6 +86,10 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
           if(!ready)void act("start",name);
         }}>Lite · {name.includes("-ru-")?"RU":"EN"} · {ready ? selected===ready?t("Выбрано","Selected"):t("Применить","Apply"):t("Скачать и выбрать","Download and select")}</button>
       })}
+      <button disabled={!!state?.active||!balanced} onClick={applyBalanced}
+        title={balanced??t("GigaAM не найден на этом компьютере","GigaAM was not found on this computer")}>
+        Balanced · GigaAM v3 CTC · RU · {balanced ? (selected===balanced?t("Выбрано","Selected"):t("Применить","Apply")) : t("Недоступно","Unavailable")}
+      </button>
       <label>{t("Выгрузка модели из RAM","Unload weights from RAM")}
         <select value={idle} disabled={!desktop} onChange={async e=>{
           const next=e.target.value;

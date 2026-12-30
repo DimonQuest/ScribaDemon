@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { recording, type Capture } from "./recording";
 import {
   STEPS, initialWizard, advance, gotoStep, canAdvance, applyMeasurement, selectProfile,
-  setLanguage, saveCompletion, ALL_PROFILES, SUPPORTED_PROFILES, MODELS,
+  setLanguage, saveCompletion, ALL_PROFILES, SUPPORTED_PROFILES, MODELS, BALANCED_LANGUAGE,
   LITE_RAM_BUDGET_MIB, modelPathFor, languageFromModel, onboardingRecord, recommendProfile,
   type WizardState, type Language
 } from "./onboarding";
@@ -33,6 +33,7 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
   });
   const [devices, setDevices] = useState<string[]>([]);
   const [models, setModels] = useState<string[]>([]);
+  const [balancedModel, setBalancedModel] = useState("");
   const [settings, setSettings] = useState<TranslationSettings>();
   const [translationExternal, setTranslationExternal] = useState(false);
   const [error, setError] = useState("");
@@ -52,8 +53,13 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
   const { phase, level } = snapshot;
   const busy = phase !== "off";
 
-  const modelPath = modelPathFor(models, state.language, configuredModel());
+  const profile = state.profile ?? "lite";
+  const modelPath = modelPathFor(models, state.language, configuredModel(), profile, balancedModel);
   const modelReady = modelPath !== "";
+  // The speed/memory test always records with the Lite model; Balanced is a
+  // manual choice and its GigaAM worker is not part of that measurement.
+  const testModelPath = modelPathFor(models, state.language, configuredModel(), "lite");
+  const testReady = testModelPath !== "";
   const measurement = state.measurement;
   const advice = recommendProfile(measurement, state.language);
   const ram = measurement?.ramMiB ?? null;
@@ -63,6 +69,7 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
     if (!desktop) return;
     void invoke<string[]>("microphones").then(setDevices).catch(() => setDevices([]));
     void invoke<string[]>("local_speech_models").then(setModels).catch(() => setModels([]));
+    void invoke<string | null>("gigaam_model").then(path => setBalancedModel(path ?? "")).catch(() => setBalancedModel(""));
     const model = configuredModel();
     void invoke<TranslationState>("translation_state", { model })
       .then(next => {
@@ -173,6 +180,7 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
     model: t("Не удалось открыть модель Vosk. Проверьте папку модели в разделе «Модели».", "Could not open the Vosk model. Check the model folder in Models."),
     runtime: t("Не найдены библиотеки Vosk рядом с приложением.", "Vosk libraries were not found next to the application."),
     recognition: t("Не удалось распознать тестовую запись. Проверьте модель и микрофон.", "Could not transcribe the test recording. Check the model and microphone."),
+    engine: t("Не удалось запустить локальный движок распознавания. Проверьте Python и воркер GigaAM.", "Could not start the local speech engine. Check the GigaAM Python environment and worker."),
     diagnostics: t("Не удалось получить данные диагностики.", "Could not read the diagnostics."),
     translation: t("Не удалось сохранить настройки перевода.", "Could not save the translation settings."),
     save: t("Не удалось сохранить настройки мастера.", "Could not save the wizard settings.")
@@ -277,13 +285,13 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
       {measurement?.state === "unavailable" && <p role="status">
         {t("Данные недоступны: выберите профиль вручную.", "No data available: choose a profile manually.")}</p>}
       <div className="actions">
-        <button className="primary" disabled={!desktop || busy || !modelReady}
-          onClick={() => void startTest(modelPath)}>{t("Записать тест (5 с)", "Record test (5 s)")}</button>
+        <button className="primary" disabled={!desktop || busy || !testReady}
+          onClick={() => void startTest(testModelPath)}>{t("Записать тест (5 с)", "Record test (5 s)")}</button>
         {phase === "recording" && <button onClick={() => void measureAfterStop()}>{t("Остановить и измерить", "Stop and measure")}</button>}
         {measurement === null && <button onClick={() => leave(applyMeasurement(state, { mic: null, ram: null, ms: null, duration: null }))}>
           {t("Пропустить", "Skip")}</button>}
       </div>
-      {!modelReady && <small>{t("Скачайте модель, чтобы записать тест.", "Download the model to record a test.")}</small>}
+      {!testReady && <small>{t("Скачайте модель, чтобы записать тест.", "Download the model to record a test.")}</small>}
     </>}
 
     {step === "profile" && <>
@@ -291,16 +299,27 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
       <div className="actions">
         {ALL_PROFILES.map(profile => {
           const supported = (SUPPORTED_PROFILES as readonly string[]).includes(profile);
-          return <button key={profile} aria-pressed={state.profile === profile} disabled={!supported}
-            title={supported ? undefined : t("Недоступно в этой версии", "Unavailable in this release")}
+          const available = supported && (profile !== "balanced"
+            || (state.language === BALANCED_LANGUAGE && balancedModel !== ""));
+          const reason = !supported ? t("Недоступно в этой версии", "Unavailable in this release")
+            : profile === "balanced" && state.language !== BALANCED_LANGUAGE
+              ? t("Balanced распознаёт только русскую речь", "Balanced recognizes Russian speech only")
+              : profile === "balanced" && !balancedModel
+                ? t("GigaAM не найден на этом компьютере", "GigaAM was not found on this computer")
+                : undefined;
+          return <button key={profile} aria-pressed={state.profile === profile} disabled={!available}
+            title={reason}
             onClick={() => leave(selectProfile(state, profile))}>{profile.toUpperCase()}</button>;
         })}
       </div>
-      <small>{t("Поддерживается Lite: компактные модели Vosk на CPU. Balanced и Quality появятся вместе с другими движками.",
-        "Lite is supported: compact Vosk models on CPU. Balanced and Quality arrive with other engines.")}</small>
+      <small>{t("Lite — компактные модели Vosk на CPU. Balanced — GigaAM v3 CTC для русского языка (около 1,5 ГБ RAM, локальный Python-воркер; без потокового предпросмотра). Quality недоступна в этой версии.",
+        "Lite uses compact Vosk models on CPU. Balanced uses GigaAM v3 CTC for Russian (about 1.5 GB RAM, a local Python worker; no streaming preview). Quality is unavailable in this release.")}</small>
       {state.profile && <p role="status">{state.manual ? t("Выбрано вручную", "Chosen manually") : t("Выбрано", "Selected")}: <strong>{state.profile.toUpperCase()}</strong></p>}
-      {!modelReady && <p role="status">{t(`Для завершения нужна локальная модель ${MODELS[state.language]}. Скачайте её в разделе «Модели» и откройте мастер снова.`,
-        `Finishing requires the local model ${MODELS[state.language]}. Download it in Models and reopen the wizard.`)}</p>}
+      {!modelReady && <p role="status">{state.profile === "balanced"
+        ? t("Для Balanced нужна локальная модель GigaAM и Python-воркер (work/cache/giga).",
+            "Balanced needs the local GigaAM model and Python worker (work/cache/giga).")
+        : t(`Для завершения нужна локальная модель ${MODELS[state.language]}. Скачайте её в разделе «Модели» и откройте мастер снова.`,
+            `Finishing requires the local model ${MODELS[state.language]}. Download it in Models and reopen the wizard.`)}</p>}
     </>}
 
     {error && <p role="alert">{errors[error] || t("Операция не выполнена.", "Operation failed.")}</p>}

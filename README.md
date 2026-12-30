@@ -8,7 +8,7 @@
 
 Версия **1.0.0 — кандидат на выпуск** (release candidate). Автоматические проверки пройдены; аппаратные и ручные сценарии, перечисленные в [отчёте о готовности](docs/release-readiness.md), в этом окружении не выполнялись. Публикация репозитория и выпуск 1.0 требуют отдельного решения владельца.
 
-Поддерживается только профиль **Lite** на компактных моделях Vosk/CPU. Balanced и Quality недоступны. Ускорение CUDA и Vulkan реализовано на уровне стендовых адаптеров и в приложение пока не подключено. Код распространяется по лицензии [GPL-3.0-only](LICENSE).
+Поддерживаются два профиля: **Lite** на компактных моделях Vosk/CPU и **Balanced** на GigaAM v3 CTC для русского языка (локальный Python-воркер, около 1,5 ГБ RAM, без потокового предпросмотра). Quality недоступен. Ускорение CUDA и Vulkan реализовано на уровне стендовых адаптеров и в приложение пока не подключено. Код распространяется по лицензии [GPL-3.0-only](LICENSE).
 
 ## Сборка
 
@@ -50,7 +50,7 @@ ScribaDemon is a local dictation app for Windows 10 and 11 x64. The current buil
 
 Version **1.0.0 is a release candidate**. Automated checks pass; the hardware and manual scenarios listed in the [release-readiness report](docs/release-readiness.md) have not been performed in this environment. Publishing the repository and shipping 1.0 need a separate owner decision.
 
-Only the **Lite** profile with compact Vosk models on CPU is supported. Balanced and Quality are unavailable. CUDA and Vulkan acceleration exist as benchmark adapters and are not connected to the application yet. The code is licensed under [GPL-3.0-only](LICENSE).
+Two profiles are supported: **Lite** with compact Vosk models on CPU and **Balanced** with GigaAM v3 CTC for Russian (a local Python worker, about 1.5 GB RAM, no streaming preview). Quality is unavailable. CUDA and Vulkan acceleration exist as benchmark adapters and are not connected to the application yet. The code is licensed under [GPL-3.0-only](LICENSE).
 
 ### Build
 

@@ -140,6 +140,7 @@ fn identity() -> Option<Identity> {
         ..Default::default()
     };
     let mut process = 0;
+    let mut root_process = 0;
     // Query the foreground thread only, without attaching to its input queue.
     unsafe {
         if GetGUIThreadInfo(0, &mut info) == 0
@@ -152,6 +153,15 @@ fn identity() -> Option<Identity> {
         }
         let thread = GetWindowThreadProcessId(info.hwndFocus, &mut process);
         if thread == 0 || process == 0 || process == std::process::id() {
+            return None;
+        }
+        // The focused window of our own application belongs to a WebView2
+        // child process, not to the application process itself. Such a window
+        // is not a dictation target: treating it as one would run UI
+        // Automation against our own webview while the main thread is still
+        // handling the start command (and would hang the application).
+        GetWindowThreadProcessId(info.hwndActive, &mut root_process);
+        if root_process == std::process::id() {
             return None;
         }
         Some((

@@ -153,7 +153,7 @@
 
 ## Отклонения и ограничения кандидата
 
-1. **Только профиль Lite (Vosk/CPU).** Balanced и Quality не реализованы и отклоняются (`chooseProfile` → `unsupported`); в `src/Models.tsx` и мастере явно помечены недоступными. Требование «Balanced до 2 ГБ» не проверено и сейчас неприменимо.
+1. **Профили Lite (Vosk/CPU) и Balanced (GigaAM v3 CTC, русский).** Balanced работает через локальный Python-воркер (`tools/gigaam/worker.py`), модель `v3_ctc.ckpt` и окружение `work/cache/giga` в установщик не входят; на живом микрофоне качество Balanced не измерялось (стендовая проверка — 1 ошибка на 12 слов, около 1,5 ГБ RAM, ~0,2–0,4 с после прогрева). Quality не реализован и отклоняется (`chooseProfile` → `unsupported`).
 2. **GPU-ускорение не в приложении.** CUDA проверена стендовым faster-whisper, Vulkan — контрактом процесса whisper.cpp; оба адаптера находятся в `scriba-speech`, но приложение распознаёт только Vosk на CPU (`docs/vulkan.md`, `docs/offline.md`, `tools/engines/whisper-cuda.md`).
 3. **Подпись кода отсутствует**, SmartScreen/антивирусы не проверялись (`docs/updates.md`). Приложение не проверяет отдельную подпись/хэш установщика.
 4. **Телеметрия — только флаг.** Отправителя нет и не планируется без отдельного изменения (`docs/history.md`).

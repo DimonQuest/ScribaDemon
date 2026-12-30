@@ -27,6 +27,10 @@ const messages: Record<string, [string, string]> = {
   device: [
     "Не удалось открыть или читать микрофон. Проверьте устройство.",
     "Could not open or read the microphone. Check the device."
+  ],
+  engine: [
+    "Не удалось запустить локальный движок распознавания. Проверьте Python и воркер GigaAM.",
+    "Could not start the local speech engine. Check the GigaAM Python environment and worker."
   ]
 };
 

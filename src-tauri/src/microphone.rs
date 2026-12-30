@@ -79,7 +79,7 @@ impl Recorder {
 }
 
 #[cfg(debug_assertions)]
-fn cache() -> PathBuf {
+pub(crate) fn cache() -> PathBuf {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     source
         .ancestors()
@@ -116,15 +116,25 @@ pub fn local_speech_models(store: State<'_, scribademon::models::Store>) -> Vec<
     {
         let root = cache();
         if root.is_absolute() {
-            return ["vosk-model-small-ru-0.22", "vosk-model-small-en-us-0.15"]
+            let mut models: Vec<String> = ["vosk-model-small-ru-0.22", "vosk-model-small-en-us-0.15"]
                 .iter()
                 .map(|name| root.join(name))
                 .filter(|dir| dir.is_dir())
                 .map(|dir| dir.display().to_string())
                 .collect();
+            // The Balanced profile model (GigaAM) lists next to the Vosk ones
+            // so the model folder field can suggest it.
+            if let Some(model) = crate::gigaam::model() {
+                models.push(model.display().to_string());
+            }
+            return models;
         }
     }
-    Vec::new()
+    let mut models = Vec::new();
+    if let Some(model) = crate::gigaam::model() {
+        models.push(model.display().to_string());
+    }
+    models
 }
 
 #[tauri::command]
@@ -220,9 +230,12 @@ fn capture(
     stream.play().map_err(|_| "device")?;
     opened.send(()).map_err(|_| "expired")?;
     let loading = Instant::now();
-    // With an external speech provider the local engine is not touched at
-    // all: the Vosk model and runtime remain optional.
-    let mut engine = if provider.is_some() {
+    // A GigaAM model folder selects the Balanced engine: a local Python worker
+    // transcribes the whole recording after Stop (no streaming preview and no
+    // Vosk decoder). With an external speech provider the local engine is not
+    // touched at all: the Vosk model and runtime remain optional.
+    let gigaam = model.as_deref().is_some_and(crate::gigaam::is_model);
+    let mut engine = if provider.is_some() || gigaam {
         None
     } else if let Some(path) = model.as_ref() {
         if cache.as_ref().map(|(key, _)| key) != Some(path) {
@@ -295,6 +308,14 @@ fn capture(
                     Err(Failure::Local) => return Err("recognition"),
                     Err(failure) => return Err(failure.code()),
                 }
+            } else if gigaam {
+                // Balanced: the whole recording goes to the local GigaAM
+                // worker; the noise filter uses the complete buffer too.
+                if suppress {
+                    input.finish();
+                }
+                let path = model.as_ref().ok_or("model")?;
+                crate::gigaam::transcribe(path, input.samples())?
             } else if suppress {
                 // The filter uses the complete recording to preserve quieter
                 // syllables immediately before and after a louder frame.
@@ -385,16 +406,20 @@ pub fn start_capture(
     let provider = speech_provider(dictation, speech_external, speech_endpoint);
     if provider.is_none() {
         if let Some(path) = model.as_ref() {
-            if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
-                if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
-                || !path.is_absolute()
-                || !path.join("am/final.mdl").is_file()
-                || !path.join("conf/model.conf").is_file()
-            {
-                return Err("model");
-            }
-            if !runtime()?.join("libvosk.dll").is_file() {
-                return Err("runtime");
+            if crate::gigaam::is_model(path) {
+                crate::gigaam::check(path)?;
+            } else {
+                if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+                    if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
+                    || !path.is_absolute()
+                    || !path.join("am/final.mdl").is_file()
+                    || !path.join("conf/model.conf").is_file()
+                {
+                    return Err("model");
+                }
+                if !runtime()?.join("libvosk.dll").is_file() {
+                    return Err("runtime");
+                }
             }
         }
     }

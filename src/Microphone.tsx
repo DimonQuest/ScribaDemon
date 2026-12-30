@@ -13,6 +13,7 @@ import { directionLabel, translationNotice } from "./translation";
 import type { TranslationResult } from "./translation";
 import { failureMessage, indicatorText, type ExternalState } from "./external";
 import { captureError } from "./captureErrors";
+import { isBalancedModel } from "./onboarding";
 
 type Translate = (ru: string, en: string) => string;
 
@@ -114,8 +115,15 @@ export function Microphone({t, page, open, format, commands, dictionary, externa
   useEffect(()=>{
     if (!isTauri()) return;
     void invoke("set_retention",{minutes:retention(localStorage.getItem("profile.idle"))}).catch(console.error);
-    const apply=()=>setQueued(localStorage.getItem("profile.path") || "");
+    const apply=()=>{
+      const path=localStorage.getItem("profile.path") || "";
+      setQueued(path);
+      // Balanced (GigaAM) loads its model in a background worker; warming it
+      // here hides the cold start behind the user's next dictation.
+      if (isBalancedModel(path)) void invoke("gigaam_prewarm").catch(() => {});
+    };
     const applyDevice=()=>setDevice(localStorage.getItem("profile.device") || "");
+    if (isBalancedModel(localStorage.getItem("profile.path"))) void invoke("gigaam_prewarm").catch(() => {});
     window.addEventListener("lite-ready",apply);
     window.addEventListener("profile-device",applyDevice);
     return ()=>{
@@ -215,7 +223,7 @@ export function Microphone({t, page, open, format, commands, dictionary, externa
       <button disabled={busy || !desktop} onClick={() => recorder.start(device || null, null)}>{t("Проверить микрофон", "Test microphone")}</button>
     </div>
     {listingFailed && <p role="alert">{deviceHelp}</p>}
-    <label>{t("Папка модели Vosk", "Vosk model folder")}
+    <label>{t("Папка модели распознавания", "Speech model folder")}
       <input type="text" list="models" disabled={busy || !desktop} value={model}
         placeholder="C:\Models\vosk-model-small-ru-0.22" spellCheck={false} onChange={e => {
           localStorage.removeItem("profile.path");

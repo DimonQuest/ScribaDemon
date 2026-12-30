@@ -4,7 +4,8 @@ import {
   STEPS, initialWizard, advance, gotoStep, canAdvance,
   measure, recommendProfile, chooseProfile, applyMeasurement, selectProfile, setLanguage,
   readCompletion, saveCompletion, completionFromRecord, onboardingRecord, reconcileCompletion,
-  modelPathFor, languageFromModel, ONBOARDING_KEY, MODELS, LITE_RAM_BUDGET_MIB
+  modelPathFor, languageFromModel, isBalancedModel, ONBOARDING_KEY, MODELS, LITE_RAM_BUDGET_MIB,
+  BALANCED_LANGUAGE
 } from '../src/onboarding.ts';
 
 const mib = n => n * 1048576;
@@ -41,7 +42,9 @@ test("recommendation maps to the supported Vosk Lite profile and its model", () 
 test("the recommendation can be changed manually but unsupported profiles are rejected", () => {
   assert.deepEqual(chooseProfile("lite", "lite"), {profile: "lite", manual: false});
   assert.deepEqual(chooseProfile("quality", "lite"), {error: "unsupported"});
-  assert.deepEqual(chooseProfile("balanced", null), {error: "unsupported"});
+  // Balanced (GigaAM) is a manual choice: the wizard recommends Lite only.
+  assert.deepEqual(chooseProfile("balanced", null), {profile: "balanced", manual: true});
+  assert.deepEqual(chooseProfile("balanced", "lite"), {profile: "balanced", manual: true});
   assert.deepEqual(chooseProfile("whisper", "lite"), {error: "unsupported"});
   // Manual selection sticks even when it differs from the recommendation.
   const state = applyMeasurement(initialWizard(), {mic: "recording", ram: mib(512), ms: 400, duration: 2000});
@@ -134,8 +137,9 @@ test("a manual Lite choice works without a recommendation and survives re-measur
   // Accepting the recommendation explicitly is not a manual override.
   const recommended = applyMeasurement(initialWizard(), {mic: "recording", ram: mib(512), ms: 400, duration: 2000});
   assert.equal(selectProfile(recommended, "lite").manual, false);
-  // Unsupported profiles stay unavailable even for a manual choice.
-  assert.equal(selectProfile(recommended, "balanced").profile, "lite");
+  // Balanced is supported as a manual choice; Quality stays unavailable.
+  assert.equal(selectProfile(recommended, "balanced").profile, "balanced");
+  assert.equal(selectProfile(recommended, "quality").profile, "lite");
 });
 
 test("changing the speech language invalidates the old measurement", () => {
@@ -171,6 +175,22 @@ test("the catalog model for a language maps to a local path", () => {
   assert.equal(languageFromModel(""), null);
   assert.equal(languageFromModel(null), null);
   assert.equal(initialWizard("en").language, "en");
+});
+
+test("Balanced maps to the GigaAM model for Russian only", () => {
+  const giga = "E:\\ii\\Project\\ScribaDemon\\work\\cache\\giga";
+  const models = ["C:\\m\\vosk-model-small-ru-0.22", "C:\\m\\vosk-model-small-en-us-0.15"];
+  assert.equal(modelPathFor(models, "ru", "", "balanced", giga), giga);
+  // Balanced recognizes Russian; without the GigaAM model it cannot run.
+  assert.equal(modelPathFor(models, "en", "", "balanced", giga), "");
+  assert.equal(modelPathFor(models, "ru", "", "balanced", ""), "");
+  // The Lite profile never picks the GigaAM folder.
+  assert.equal(modelPathFor(models, "ru", "", "lite", giga), models[0]);
+  assert.equal(isBalancedModel(giga), true);
+  assert.equal(isBalancedModel("C:\\Program Files\\ScribaDemon\\gigaam"), true);
+  assert.equal(isBalancedModel("C:\\Models\\vosk-model-small-ru-0.22"), false);
+  assert.equal(languageFromModel(giga), BALANCED_LANGUAGE);
+  assert.equal(BALANCED_LANGUAGE, "ru");
 });
 
 test("completion reconciles the local mirror with the SQLite onboarding record", () => {

@@ -3,18 +3,26 @@ import { report, type Metrics } from "./diagnostics.ts";
 export type Language = "ru" | "en";
 export type Profile = "lite" | "balanced" | "quality";
 
-/** The only speech models shipped by the catalog. */
+/** Lite speech models shipped by the catalog. */
 export const MODELS: Record<Language, string> = {
   ru: "vosk-model-small-ru-0.22",
   en: "vosk-model-small-en-us-0.15"
 };
 
-/** Profiles this build can actually run: Vosk small models on CPU. */
-export const SUPPORTED_PROFILES: readonly Profile[] = ["lite"];
+/** Profiles this build can run: Lite (Vosk) and Balanced (GigaAM v3 CTC, Russian). */
+export const SUPPORTED_PROFILES: readonly Profile[] = ["lite", "balanced"];
 export const ALL_PROFILES: readonly Profile[] = ["lite", "balanced", "quality"];
 
-/** Memory budget of the only supported profile (Lite, up to 1 GiB). */
+/** Memory budget of the Lite profile (up to 1 GiB). */
 export const LITE_RAM_BUDGET_MIB = 1024;
+
+/** GigaAM v3 CTC understands Russian only; Balanced is offered for that language. */
+export const BALANCED_LANGUAGE: Language = "ru";
+
+/** The Balanced profile model folder is the GigaAM cache (`.../giga`). */
+export function isBalancedModel(path: string | null | undefined) {
+  return !!path && /(^|[\\/])(giga|gigaam)$/i.test(path);
+}
 
 export type Measurement = {
   state: "measured" | "estimating" | "unavailable";
@@ -40,9 +48,9 @@ export type Recommendation = {
 };
 
 /**
- * Recommend a profile from a real test recording. The only shipped profile is
- * Lite, so a recommendation exists only when the measured process memory is
- * known and fits its budget. Anything else stays an honest manual choice.
+ * Recommend a profile from a real test recording. The wizard records its test
+ * with the Lite model, so only Lite can be recommended from its measured
+ * memory; Balanced (GigaAM) is a manual choice and needs its model installed.
  */
 export function recommendProfile(measurement: Measurement | null, language: Language): Recommendation {
   const model = MODELS[language];
@@ -63,16 +71,21 @@ export function chooseProfile(choice: string, recommended: Profile | null): Choi
   return { profile: choice as Profile, manual: choice !== recommended };
 }
 
-/** The installed model path (or an already configured one) for the chosen language. */
-export function modelPathFor(models: readonly string[], language: Language, configured = ""): string {
+/** The installed model path (or an already configured one) for the chosen profile and language. */
+export function modelPathFor(models: readonly string[], language: Language, configured = "", profile: Profile = "lite", balancedModel = ""): string {
+  if (profile === "balanced") {
+    if (language !== BALANCED_LANGUAGE) return "";
+    return isBalancedModel(balancedModel) ? balancedModel : (isBalancedModel(configured) ? configured : "");
+  }
   const name = MODELS[language];
   return models.find(path => path.includes(name))
     ?? (configured.includes(name) ? configured : "");
 }
 
-/** Recover the speech language from a catalog model path, if it is recognizable. */
+/** Recover the speech language from a model path, if it is recognizable. */
 export function languageFromModel(path: string | null | undefined): Language | null {
   if (!path) return null;
+  if (isBalancedModel(path)) return BALANCED_LANGUAGE;
   if (path.includes(MODELS.en)) return "en";
   if (path.includes(MODELS.ru)) return "ru";
   return null;

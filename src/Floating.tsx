@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import type {CSSProperties, PointerEvent as ReactPointerEvent} from "react";
+import type {CSSProperties, PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import {invoke,isTauri} from "@tauri-apps/api/core";
 import {Icon} from "./Icon";
 import {overlayView,type Mode} from "./overlay";
@@ -12,6 +12,7 @@ import "./floating.css";
 type Status = {snapshot: Capture; mode: Mode; ru: boolean; usage?: string};
 const bus = "scriba-overlay";
 type EditMessage = {type:"edit"; text:string};
+type SpellIssue = {start:number; length:number; suggestions:string[]};
 type Translate = (ru:string,en:string)=>string;
 export function OverlayControl({t,visible,snapshot,usage,action,onEdit}:{
   t:Translate; visible:boolean; snapshot:Capture; usage?: string; action:(command:"toggle"|"cancel")=>void; onEdit?:(text:string)=>void
@@ -82,6 +83,8 @@ export function Floating(){
   const [dismissed,setDismissed]=useState(false);
   const [seconds,setSeconds]=useState(0);
   const [edited,setEdited]=useState<string|null>(null);
+  const [issues,setIssues]=useState<SpellIssue[]>([]);
+  const [caret,setCaret]=useState<number|null>(null);
   const [pinnedPos,setPinnedPos]=useState<{x:number;y:number}|null>(() => {
     try {
       const raw=JSON.parse(localStorage.getItem("overlay.pos") ?? "null");
@@ -99,6 +102,7 @@ export function Floating(){
   const textRef=useRef<HTMLDivElement|null>(null);
   const areaRef=useRef<HTMLTextAreaElement|null>(null);
   const editingRef=useRef(false);
+  const mirrorRef=useRef<HTMLDivElement|null>(null);
   const drag=useRef<{x:number;y:number;moved:boolean}|null>(null);
   useEffect(()=>{
     const sync=(event:StorageEvent)=>{
@@ -152,6 +156,45 @@ export function Floating(){
   const editable=phase==="off" && !delivering && !error && !!text && receipt!=="inserted" && receipt!=="confirm";
   const value=edited ?? (text ?? "");
   const send=(message:string|EditMessage)=>channel.current?.postMessage(message);
+  // Offline spelling (Windows dictionaries) of the editable result; the text
+  // stays on the machine and the check runs after a short pause in editing.
+  useEffect(()=>{
+    if (!editable) {
+      setIssues([]);
+      return;
+    }
+    const timer=window.setTimeout(()=>{
+      void invoke<SpellIssue[]>("spell_check",{text:value})
+        .then(next=>setIssues(Array.isArray(next)?next:[]))
+        .catch(()=>setIssues([]));
+    },450);
+    return ()=>window.clearTimeout(timer);
+  },[editable,value]);
+  const active=caret===null ? null :
+    issues.find(issue=>caret>=issue.start && caret<=issue.start+issue.length) ?? null;
+  function applySuggestion(replacement:string) {
+    const issue=active;
+    if (!issue) return;
+    const next=value.slice(0,issue.start)+replacement+value.slice(issue.start+issue.length);
+    setEdited(next);
+    send({type:"edit", text:next});
+    setIssues([]);
+    setCaret(issue.start+replacement.length);
+  }
+  function mirrorContent(textValue:string, list:SpellIssue[]):ReactNode[] {
+    const parts:ReactNode[]=[];
+    let cursor=0;
+    const sorted=[...list].sort((a,b)=>a.start-b.start);
+    sorted.forEach((issue,index)=>{
+      if (issue.start<cursor || issue.start>=textValue.length) return;
+      const end=Math.min(textValue.length,issue.start+issue.length);
+      if (issue.start>cursor) parts.push(textValue.slice(cursor,issue.start));
+      parts.push(<span key={`typo-${index}-${issue.start}`} className="float-typo">{textValue.slice(issue.start,end)}</span>);
+      cursor=end;
+    });
+    if (cursor<textValue.length) parts.push(textValue.slice(cursor));
+    return parts;
+  }
   function beginDrag(event:ReactPointerEvent) {
     if (event.button!==0) return;
     const target=event.target as HTMLElement;
@@ -216,19 +259,33 @@ export function Floating(){
         (error ? t("Ошибка записи","Capture error") : t("Текст","Transcript")) :
         Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")}</strong>
       {usage && <small className="float-api" title={usage} aria-label={usage}>API</small>}
-      <label className="float-pin" title={t("Закрепить окно на месте","Pin the window in place")}>
-        <input type="checkbox" role="switch" aria-label={t("Закрепить окно на месте","Pin the window in place")}
-          checked={panelPin} onChange={event=>void changePanelPin(event.target.checked)}/>
-      </label>
-      <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
+      <span className="float-actions">
+        <button className={panelPin ? "float-pin pinned" : "float-pin"} aria-pressed={panelPin}
+          aria-label={panelPin ? t("Открепить окно","Unpin the window") : t("Закрепить окно на месте","Pin the window in place")}
+          title={panelPin ? t("Закреплено — нажмите, чтобы окно снова следовало за курсором","Pinned — click to follow the cursor again")
+            : t("Закрепить окно на месте","Pin the window in place")}
+          onClick={()=>void changePanelPin(!panelPin)}>📌</button>
+        <button aria-label={t("Закрыть","Close")} onClick={()=>phase==="off"?setDismissed(true):send("cancel")}>×</button>
+      </span>
     </div>
     {text || preview || error ? (editable ?
       <>
-        <textarea className="float-text" ref={areaRef} value={value} spellCheck={false}
-          onFocus={()=>{editingRef.current=true}}
-          onBlur={()=>{editingRef.current=false}}
-          onChange={event=>{ setEdited(event.target.value); send({type:"edit", text:event.target.value}); }}/>
+        <div className="float-edit">
+          <div className="float-mirror" aria-hidden="true" ref={mirrorRef}>{mirrorContent(value,issues)}</div>
+          <textarea className="float-text" ref={areaRef} value={value} spellCheck={false}
+            onFocus={()=>{editingRef.current=true}}
+            onBlur={()=>{editingRef.current=false}}
+            onClick={event=>setCaret(event.currentTarget.selectionStart)}
+            onKeyUp={event=>setCaret(event.currentTarget.selectionStart)}
+            onSelect={event=>setCaret(event.currentTarget.selectionStart)}
+            onScroll={event=>{ if (mirrorRef.current) mirrorRef.current.scrollTop=event.currentTarget.scrollTop; }}
+            onChange={event=>{ setEdited(event.target.value); setCaret(event.target.selectionStart); send({type:"edit", text:event.target.value}); }}/>
+        </div>
         {text && translation && <small className="float-direction">{directionLabel(translation,t)}</small>}
+        {active && active.suggestions.length > 0 && <div className="float-suggestions">
+          {active.suggestions.slice(0,5).map((suggestion,index)=>
+            <button key={`${suggestion}-${index}`} onClick={()=>applySuggestion(suggestion)}>{suggestion}</button>)}
+        </div>}
       </> :
       <div className="float-text" ref={textRef}>{error ? (captureError(error,t) ?? t("Проверьте настройки микрофона и модели.","Check the microphone and model settings.")) : text || preview}
         {text && translation && <small className="float-direction">{directionLabel(translation,t)}</small>}</div>) :

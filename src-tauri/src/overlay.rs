@@ -141,7 +141,7 @@ pub fn place_overlay(
             return Err("position".into());
         }
         let size = if view == "panel" {
-            (320, 112)
+            (320, 132)
         } else {
             (48, 48)
         };

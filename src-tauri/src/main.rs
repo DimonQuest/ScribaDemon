@@ -4,6 +4,7 @@ mod diagnostics;
 mod draft_commands;
 mod folders;
 mod gigaam;
+mod spell;
 mod external_commands;
 mod history_commands;
 mod microphone;
@@ -96,6 +97,7 @@ fn main() {
             overlay::overlay_drag,
             overlay::overlay_position,
             folders::browse_folder,
+            spell::spell_check,
             microphone::speech_model_kind,
             gigaam::gigaam_model,
             gigaam::gigaam_prewarm,

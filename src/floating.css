@@ -1,15 +1,23 @@
 .float-mic,.float-panel {background:rgb(41 36 68 / var(--float-alpha, .72));color:white;box-sizing:border-box}
 .float-mic {border-radius:50%;width:48px;height:48px;justify-content:center;opacity:.82;background:#6244eb}
 .float-mic:enabled:hover {background:#5631ef;opacity:1}
-.float-panel {padding:8px 12px;border-radius:16px;height:112px}
+.float-panel {padding:8px 12px;border-radius:16px;height:132px}
 .float-panel>div:not(.float-text) {display:flex;align-items:center;justify-content:space-between;cursor:grab}
 .float-panel button {background:#6953e7;padding:6px 12px}
 .float-panel button.float-start {display:inline-flex;align-items:center;padding:6px 9px}
 .float-panel button:disabled {opacity:.6}
-.float-pin {display:inline-flex;align-items:center;margin:0 2px}
-.float-pin input[type=checkbox] {width:34px;height:20px}
-.float-pin input[type=checkbox]::before {width:14px;height:14px;margin:3px}
-.float-pin input[type=checkbox]:checked::before {transform:translateX(14px)}
+.float-actions {display:inline-flex;align-items:center;gap:4px;margin-left:8px}
+.float-panel button.float-pin {background:transparent;padding:3px 6px;font-size:16px;line-height:1;margin:0;transition:transform .15s;transform-origin:center}
+.float-panel button.float-pin:hover {background:#6953e7}
+.float-panel button.float-pin.pinned {transform:rotate(180deg)}
+.float-edit {position:relative;height:52px;margin-top:6px}
+.float-edit textarea.float-text {position:absolute;inset:0;height:100%;margin:0;overflow-y:auto;scrollbar-width:none}
+.float-edit textarea.float-text::-webkit-scrollbar {display:none}
+.float-mirror {position:absolute;inset:0;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;color:transparent;font:inherit}
+.float-typo {text-decoration:underline wavy #ff9b7a;text-decoration-skip-ink:none}
+.float-suggestions {display:flex;gap:4px;margin-top:4px;overflow-x:auto;scrollbar-width:none}
+.float-suggestions::-webkit-scrollbar {display:none}
+.float-suggestions button {padding:2px 8px;font-size:11px}
 .float-panel button:enabled:hover {background:#5940d9}
 .float-level,.float-text {height:52px;margin-top:6px;overflow:auto;overflow-wrap:anywhere}
 textarea.float-text {display:block;width:100%;box-sizing:border-box;padding:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;resize:none}

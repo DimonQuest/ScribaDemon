@@ -41,6 +41,9 @@ extern "system" {
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
     fn ShowWindow(hwnd: isize, mode: i32) -> i32;
     fn GetDpiForWindow(hwnd: isize) -> u32;
+    fn GetCursorPos(point: *mut Point) -> i32;
+    fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+    fn GetAsyncKeyState(key: i32) -> i16;
 }
 
 fn fit(work: Rect, anchor: Option<(i32, i32)>, w: i32, h: i32) -> (i32, i32) {
@@ -65,7 +68,13 @@ fn layout(
 }
 
 #[tauri::command]
-pub fn place_overlay(app: AppHandle, view: String, pinned: bool) -> Result<(), String> {
+pub fn place_overlay(
+    app: AppHandle,
+    view: String,
+    pinned: bool,
+    x: Option<i32>,
+    y: Option<i32>,
+) -> Result<(), String> {
     let overlay = app.get_webview_window("overlay").ok_or("overlay")?;
     let hwnd = overlay.hwnd().map_err(|e| e.to_string())?.0 as isize;
     // The overlay is non-focusable at creation. SWP_NOACTIVATE also prevents
@@ -84,7 +93,14 @@ pub fn place_overlay(app: AppHandle, view: String, pinned: bool) -> Result<(), S
         const SHOW: u32 = 0x40;
         let mut target = MonitorFromPoint(Point::default(), NEAREST);
         let mut anchor = None;
-        if !pinned && GetGUIThreadInfo(0, &mut info) != 0 {
+        if pinned {
+            // A pinned overlay stays where the user dragged it (or at the
+            // default corner when no position is known yet).
+            if let (Some(px), Some(py)) = (x, y) {
+                target = MonitorFromPoint(Point { x: px, y: py }, NEAREST);
+                anchor = Some((px, py));
+            }
+        } else if GetGUIThreadInfo(0, &mut info) != 0 {
             let focus = if info.handles[1] != 0 {
                 info.handles[1]
             } else {
@@ -135,6 +151,59 @@ pub fn place_overlay(app: AppHandle, view: String, pinned: bool) -> Result<(), S
         }
     }
     Ok(())
+}
+
+const VK_LBUTTON: i32 = 0x01;
+
+/// Follows the mouse while the left button is held, moving the overlay window
+/// with the cursor. The frontend starts the drag once the pointer has moved a
+/// few pixels, so a plain click on the microphone button does not pin it.
+/// Returns the final top-left corner and whether the window actually moved.
+#[tauri::command]
+pub async fn overlay_drag(app: AppHandle) -> Result<(i32, i32, bool), String> {
+    tauri::async_runtime::spawn_blocking(move || drag(&app))
+        .await
+        .map_err(|_| "drag".to_string())?
+}
+
+fn drag(app: &AppHandle) -> Result<(i32, i32, bool), String> {
+    let overlay = app.get_webview_window("overlay").ok_or("overlay")?;
+    let hwnd = overlay.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    unsafe {
+        let mut cursor = Point::default();
+        let mut rect = Rect::default();
+        if GetCursorPos(&mut cursor) == 0 || GetWindowRect(hwnd, &mut rect) == 0 {
+            return Err("drag".into());
+        }
+        let start = (rect.left, rect.top);
+        let offset = (cursor.x - rect.left, cursor.y - rect.top);
+        loop {
+            if GetAsyncKeyState(VK_LBUTTON) >= 0 {
+                break;
+            }
+            if GetCursorPos(&mut cursor) != 0 {
+                SetWindowPos(
+                    hwnd,
+                    0,
+                    cursor.x - offset.0,
+                    cursor.y - offset.1,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let mut fin = Rect::default();
+        if GetWindowRect(hwnd, &mut fin) == 0 {
+            return Err("drag".into());
+        }
+        let moved = fin.left != start.0 || fin.top != start.1;
+        Ok((fin.left, fin.top, moved))
+    }
 }
 
 #[test]

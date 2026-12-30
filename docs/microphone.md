@@ -8,7 +8,9 @@
 
 Если во время диктовки переключиться в другое приложение, захват останавливается, а уже записанный фрагмент сохраняется в черновике исходного места ввода и не вставляется в новое поле. На страницах «Главная», «Диктовка» и «Микрофон» доступна панель черновика места с правкой, «Продолжить», «Вставить» и «Удалить»; микрофон остаётся выключенным до явного запуска. Подробности и ограничения — в [описании черновиков](drafts.md).
 
-Плавающее окно микрофона полупрозрачное: прозрачность следует настройке «Внешний вид → Непрозрачность панелей». Во время диктовки текст в нём прокручивается к последним словам. Если результат не вставлен автоматически (черновик места или неподтверждённая вставка), его можно исправить прямо в этом окне — правки сохраняются в черновик места.
+Плавающее окно микрофона полупрозрачное: прозрачность следует настройке «Внешний вид → Непрозрачность панелей». Во время диктовки текст в нём прокручивается к последним словам. Если результат не вставлен автоматически (черновик места или неподтверждённая вставка), его можно исправить прямо в этом окне — правки сохраняются в черновик места. После успешной вставки окно очищается и показывает кнопку микрофона для новой записи; у невставленного результата в заголовке панели есть кнопка микрофона, чтобы сразу начать следующую запись.
+
+Окно можно перетаскивать мышью за заголовок панели или за кнопку микрофона — после перетаскивания оно закрепляется на новом месте, и позиция запоминается. В разделе «Микрофон» у «Плавающего окна» два варианта положения: «У курсора» — окно снова следует за текстовым курсором, и «Закреплено» — остаётся там, куда его перетащили (по умолчанию — в правом нижнем углу). Режим «Только клавиши» скрывает окно.
 
 ## Проверка на оборудовании
 
@@ -22,7 +24,9 @@ Press Start dictation, speak, then Stop and transcribe. Select the resulting tex
 
 Switching to another application during dictation stops the capture and saves the recorded fragment to the draft of its original input place; nothing is inserted into the new field. Home, Dictation and Microphone show the place draft panel with editing, Continue, Insert and Delete; the microphone stays off until an explicit start. See [drafts](drafts.md) for behavior and limits.
 
-The floating microphone window is semi-transparent and follows Appearance → Panel opacity. While dictating, its text scrolls to the latest words. A result that was not inserted automatically (a place draft or an unconfirmed insertion) can be edited right in that window; edits are saved to the place draft.
+The floating microphone window is semi-transparent and follows Appearance → Panel opacity. While dictating, its text scrolls to the latest words. A result that was not inserted automatically (a place draft or an unconfirmed insertion) can be edited right in that window; edits are saved to the place draft. After a successful insertion the window clears and shows the microphone button for a new recording; an undelivered result keeps a microphone button in the panel header so the next recording can start immediately.
+
+The window can be dragged with the mouse by the panel header or the microphone button; dropping it pins it there and remembers the position. The Floating window section on the Microphone page offers two positions: «У курсора» (At caret) — the window follows the text cursor again, and «Закреплено» (Pinned) — it stays where it was dragged (the default corner if never dragged). «Только клавиши» (Keyboard only) hides the window.
 
 ## Горячие клавиши
 

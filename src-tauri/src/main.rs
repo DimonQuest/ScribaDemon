@@ -91,6 +91,7 @@ fn main() {
             diagnostics::diagnostics,
             profiles::set_retention,
             overlay::place_overlay,
+            overlay::overlay_drag,
             start_hidden, set_start_hidden, autostart, set_autostart,
             onboarding_state, set_onboarding,
             catalog::model_status, catalog::model_action,

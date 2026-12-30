@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import type {CSSProperties} from "react";
+import type {CSSProperties, PointerEvent as ReactPointerEvent} from "react";
 import {invoke,isTauri} from "@tauri-apps/api/core";
 import {Icon} from "./Icon";
 import {overlayView,type Mode} from "./overlay";
@@ -12,6 +12,7 @@ import "./floating.css";
 type Status = {snapshot: Capture; mode: Mode; ru: boolean; usage?: string};
 const bus = "scriba-overlay";
 type EditMessage = {type:"edit"; text:string};
+type PinMessage = {type:"pin"};
 type Translate = (ru:string,en:string)=>string;
 export function OverlayControl({t,visible,snapshot,usage,action,onEdit}:{
   t:Translate; visible:boolean; snapshot:Capture; usage?: string; action:(command:"toggle"|"cancel")=>void; onEdit?:(text:string)=>void
@@ -25,8 +26,12 @@ export function OverlayControl({t,visible,snapshot,usage,action,onEdit}:{
   const channel=useRef<BroadcastChannel|null>(null);
   const ru=t("ru","en")==="ru";
   const send=()=>channel.current?.postMessage({snapshot,mode,ru,usage});
-  const callbacks=useRef({action,send,edit:onEdit});
-  callbacks.current={action,send,edit:onEdit};
+  const pin=()=>{
+    setMode("pin");
+    try { localStorage.setItem("overlay","pin"); } catch { /* keep this run only */ }
+  };
+  const callbacks=useRef({action,send,edit:onEdit,pin});
+  callbacks.current={action,send,edit:onEdit,pin};
   useEffect(()=>{
     if (!isTauri()) return;
     const c=new BroadcastChannel(bus);
@@ -37,6 +42,7 @@ export function OverlayControl({t,visible,snapshot,usage,action,onEdit}:{
       if (data && typeof data==="object" && data.type==="edit" && typeof data.text==="string") {
         callbacks.current.edit?.(data.text);
       }
+      if (data && typeof data==="object" && data.type==="pin") callbacks.current.pin();
     };
     return ()=>c.close();
   },[]);
@@ -63,10 +69,12 @@ export function OverlayControl({t,visible,snapshot,usage,action,onEdit}:{
     <label>{t("Кнопка микрофона","Microphone button")}
       <select value={mode} onChange={e=>{setMode(e.target.value as Mode);localStorage.setItem("overlay",e.target.value)}}>
         <option value="caret">{t("У курсора","At caret")}</option>
-        <option value="pin">{t("Закрепить в углу","Pin to corner")}</option>
+        <option value="pin">{t("Закреплено","Pinned")}</option>
         <option value="keys">{t("Только клавиши","Keyboard only")}</option>
       </select>
     </label>
+    <small>{t("Окно можно перетаскивать мышью за заголовок или кнопку микрофона — после перетаскивания оно закрепляется на новом месте. Режим «У курсора» снова привязывает его к текстовому курсору.",
+      "Drag the window with the mouse by its header or the microphone button — it stays pinned where you drop it. The At caret mode binds it to the text cursor again.")}</small>
     <label>{t("Громкость сигналов","Cue volume")}
       <input type="range" value={volume} onChange={e=>{setVolume(e.target.valueAsNumber);localStorage.setItem("cue",e.target.value)}}/>
       {volume}%
@@ -79,6 +87,12 @@ export function Floating(){
   const [dismissed,setDismissed]=useState(false);
   const [seconds,setSeconds]=useState(0);
   const [edited,setEdited]=useState<string|null>(null);
+  const [pinnedPos,setPinnedPos]=useState<{x:number;y:number}|null>(() => {
+    try {
+      const raw=JSON.parse(localStorage.getItem("overlay.pos") ?? "null");
+      return raw && Number.isFinite(raw.x) && Number.isFinite(raw.y) ? {x:raw.x,y:raw.y} : null;
+    } catch { return null; }
+  });
   const [appearance,setAppearance]=useState(() => {
     try { return readAppearance(localStorage.getItem("scribademon.appearance")); }
     catch { return readAppearance(null); }
@@ -87,6 +101,9 @@ export function Floating(){
   const textRef=useRef<HTMLDivElement|null>(null);
   const areaRef=useRef<HTMLTextAreaElement|null>(null);
   const editingRef=useRef(false);
+  const drag=useRef<{x:number;y:number;moved:boolean}|null>(null);
+  const suppressClick=useRef(false);
+  const lastDrag=useRef(0);
   useEffect(()=>{
     const sync=(event:StorageEvent)=>{
       if (event.key!=="scribademon.appearance") return;
@@ -109,13 +126,18 @@ export function Floating(){
   const t:Translate=(r,e)=>ru?r:e;
   useEffect(()=>{
     if (!isTauri()) return;
-    const place=()=>void invoke("place_overlay",{view,pinned:mode==="pin"}).catch(console.error);
+    const pinned=mode==="pin";
+    const place=()=>void invoke("place_overlay",{
+      view, pinned,
+      x: pinned ? pinnedPos?.x ?? null : null,
+      y: pinned ? pinnedPos?.y ?? null : null
+    }).catch(console.error);
     place();
     if (view!=="hidden") {
       const id=setInterval(place,400);
       return ()=>clearInterval(id);
     }
-  },[mode,view]);
+  },[mode,view,pinnedPos]);
   useEffect(()=>{
     if(phase!=="recording" && phase!=="testing") return;
     const start=Date.now();
@@ -131,13 +153,51 @@ export function Floating(){
   useEffect(()=>{ if (!editingRef.current) setEdited(null); },[text,session,place]);
   const editable=phase==="off" && !delivering && !error && !!text && receipt!=="inserted" && receipt!=="confirm";
   const value=edited ?? (text ?? "");
-  const send=(message:string|EditMessage)=>channel.current?.postMessage(message);
+  const send=(message:string|EditMessage|PinMessage)=>channel.current?.postMessage(message);
+  function beginDrag(event:ReactPointerEvent, fromButton:boolean) {
+    if (event.button!==0) return;
+    if (!fromButton) {
+      const target=event.target as HTMLElement;
+      if (target.closest("button, textarea, input, select, a")) return;
+    }
+    drag.current={x:event.screenX,y:event.screenY,moved:false};
+    try { (event.currentTarget as Element).setPointerCapture(event.pointerId); } catch { /* drag still works */ }
+  }
+  function moveDrag(event:ReactPointerEvent) {
+    const current=drag.current;
+    if (!current || current.moved) return;
+    if (Math.abs(event.screenX-current.x)+Math.abs(event.screenY-current.y)<5) return;
+    current.moved=true;
+    suppressClick.current=true;
+    void (async () => {
+      try {
+        const result=await invoke<[number,number,boolean]>("overlay_drag");
+        if (Array.isArray(result) && result[2]) {
+          const next={x:result[0],y:result[1]};
+          setPinnedPos(next);
+          try { localStorage.setItem("overlay.pos",JSON.stringify(next)); } catch { /* keep this run only */ }
+          send({type:"pin"});
+        }
+      } catch { /* dragging is best effort */ }
+      suppressClick.current=false;
+      lastDrag.current=Date.now();
+    })();
+  }
+  function endDrag() {
+    drag.current=null;
+  }
   const alphaStyle={"--float-alpha": floatingAlpha(appearance.opacity)} as CSSProperties;
   if(view==="hidden") return null;
-  if(view==="button") return <button className="float-mic" title={usage || undefined} aria-label={t("Начать диктовку","Start dictation") + (usage ? `. ${usage}` : "")} onClick={()=>send("toggle")}><Icon name="mic"/></button>;
-  return <div className="float-panel" title={usage || undefined} style={alphaStyle}>
+  if(view==="button") return <button className="float-mic" title={usage || undefined}
+    aria-label={t("Начать диктовку","Start dictation") + (usage ? `. ${usage}` : "")}
+    onPointerDown={event=>beginDrag(event,true)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}
+    onClick={()=>{ if (suppressClick.current || Date.now()-lastDrag.current<300) return; send("toggle"); }}><Icon name="mic"/></button>;
+  return <div className="float-panel" title={usage || undefined} style={alphaStyle}
+    onPointerDown={event=>beginDrag(event,false)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
     <div>
       {phase==="recording" && <button onClick={()=>send("toggle")}>{t("Стоп","Stop")}</button>}
+      {phase==="off" && <button className="float-start" aria-label={t("Начать диктовку","Start dictation")}
+        title={t("Начать новую запись","Start a new recording")} onClick={()=>send("toggle")}><Icon name="mic"/></button>}
       <strong>{phase==="processing" ? t("Обработка…","Processing…") :
         phase==="opening" ? t("Запуск…","Starting…") : phase==="off" ?
         (error ? t("Ошибка записи","Capture error") : t("Текст","Transcript")) :

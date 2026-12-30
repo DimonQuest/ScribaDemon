@@ -87,6 +87,27 @@ pub fn focused_is_password() -> Option<bool> {
     Some(value.as_bool())
 }
 
+/// Bounding rectangle of the focused UI Automation element in physical screen
+/// coordinates. Used to place the floating button near the focused field when
+/// the control has no Win32 caret (browser editors, Electron applications).
+pub fn focused_bounds() -> Option<(i32, i32, i32, i32)> {
+    let _apartment = apartment()?;
+    let automation: IUIAutomation =
+        unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    if let Ok(automation2) = automation.cast::<IUIAutomation2>() {
+        unsafe {
+            let _ = automation2.SetConnectionTimeout(TIMEOUT_MS);
+            let _ = automation2.SetTransactionTimeout(TIMEOUT_MS);
+        }
+    }
+    let element = unsafe { automation.GetFocusedElement() }.ok()?;
+    let rect = unsafe { element.CurrentBoundingRectangle() }.ok()?;
+    if rect.right <= rect.left || rect.bottom <= rect.top {
+        return None;
+    }
+    Some((rect.left, rect.top, rect.right, rect.bottom))
+}
+
 fn capture(focus: HWND, active: HWND, process: u32) -> Option<Automation> {
     let _apartment = apartment()?;
     let automation: IUIAutomation =

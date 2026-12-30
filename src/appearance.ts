@@ -14,6 +14,15 @@ export function floatingAlpha(opacity: number) {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * Floating microphone button opacity: even more transparent than the panel
+ * (about 50–75% see-through), so the moving button does not cover the text.
+ */
+export function floatingButtonAlpha(opacity: number) {
+  const value = Math.max(0.25, Math.min(0.5, floatingAlpha(opacity) * 0.65));
+  return Math.round(value * 100) / 100;
+}
+
 export function readAppearance(raw: string | null): Appearance {
   let prefs;
   try { prefs = JSON.parse(raw ?? "null"); } catch { prefs = null; }

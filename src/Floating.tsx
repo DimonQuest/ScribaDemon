@@ -5,7 +5,7 @@ import {Icon} from "./Icon";
 import {overlayView,type Mode} from "./overlay";
 import type {Capture} from "./recording";
 import {directionLabel} from "./translation";
-import {floatingAlpha, readAppearance} from "./appearance";
+import {floatingAlpha, floatingButtonAlpha, readAppearance} from "./appearance";
 import {captureError} from "./captureErrors";
 import "./floating.css";
 
@@ -244,8 +244,9 @@ export function Floating(){
     try { localStorage.setItem("overlay.panelPin",checked?"1":"0"); } catch { /* this run only */ }
   }
   const alphaStyle={"--float-alpha": floatingAlpha(appearance.opacity)} as CSSProperties;
+  const buttonStyle={"--float-alpha": floatingButtonAlpha(appearance.opacity)} as CSSProperties;
   if(view==="hidden") return null;
-  if(view==="button") return <button className="float-mic" title={usage || undefined}
+  if(view==="button") return <button className="float-mic" title={usage || undefined} style={buttonStyle}
     aria-label={t("Начать диктовку","Start dictation") + (usage ? `. ${usage}` : "")}
     onClick={()=>send("toggle")}><Icon name="mic"/></button>;
   return <div className="float-panel" title={usage || undefined} style={alphaStyle}

@@ -10,13 +10,20 @@ test("language follows Windows unless manually selected", () => {
   assert.equal(locale("ru", "en-US"), "ru");
 });
 
-import { floatingAlpha, readAppearance } from "../src/appearance.ts";
+import { floatingAlpha, floatingButtonAlpha, readAppearance } from "../src/appearance.ts";
 
 test("floating panel follows opacity but stays translucent", () => {
   assert.equal(floatingAlpha(90), 0.72);
   assert.equal(floatingAlpha(40), 0.32);
   assert.equal(floatingAlpha(100), 0.8);
   assert.equal(floatingAlpha(10), 0.3);
+});
+
+test("floating microphone button is more transparent than the panel", () => {
+  assert.equal(floatingButtonAlpha(90), 0.47);
+  assert.equal(floatingButtonAlpha(40), 0.25);
+  assert.equal(floatingButtonAlpha(100), 0.5);
+  assert.ok(floatingButtonAlpha(90) < floatingAlpha(90));
 });
 
 test("saved appearance survives restart and invalid data resets to safe defaults", () => {

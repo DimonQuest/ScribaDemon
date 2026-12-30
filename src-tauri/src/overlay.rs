@@ -44,6 +44,7 @@ extern "system" {
     fn GetCursorPos(point: *mut Point) -> i32;
     fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
     fn GetAsyncKeyState(key: i32) -> i16;
+    fn GetWindowThreadProcessId(hwnd: isize, process: *mut u32) -> u32;
 }
 
 fn fit(work: Rect, anchor: Option<(i32, i32)>, w: i32, h: i32) -> (i32, i32) {
@@ -68,7 +69,21 @@ fn layout(
 }
 
 #[tauri::command]
-pub fn place_overlay(
+pub async fn place_overlay(
+    app: AppHandle,
+    view: String,
+    pinned: bool,
+    x: Option<i32>,
+    y: Option<i32>,
+) -> Result<(), String> {
+    // Positioning may ask UI Automation for the focused field rectangle when
+    // the control has no Win32 caret; keep that work off the main thread.
+    tauri::async_runtime::spawn_blocking(move || place(app, view, pinned, x, y))
+        .await
+        .map_err(|_| "position".to_string())?
+}
+
+fn place(
     app: AppHandle,
     view: String,
     pinned: bool,
@@ -109,15 +124,52 @@ pub fn place_overlay(
             if focus != 0 {
                 target = MonitorFromWindow(focus, NEAREST);
             }
+            let mut caret_point = None;
             if info.handles[5] != 0 {
                 let mut pt = Point {
                     x: info.caret.right,
                     y: info.caret.bottom,
                 };
                 if ClientToScreen(info.handles[5], &mut pt) != 0 {
-                    target = MonitorFromPoint(pt, NEAREST);
-                    anchor = Some((pt.x + 12, pt.y + 10));
+                    caret_point = Some((pt.x, pt.y));
                 }
+            }
+            // Browsers and Electron applications expose no Win32 caret or an
+            // unreliable one (outside the focused field), so the overlay used
+            // to fall back to the monitor corner. Ask UI Automation for the
+            // focused field rectangle and use it when the caret is missing or
+            // outside that field; Notepad and other Win32 edits keep the exact
+            // caret position.
+            let mut active_process = 0u32;
+            if info.handles[0] != 0 {
+                GetWindowThreadProcessId(info.handles[0], &mut active_process);
+            }
+            let bounds = if active_process != 0 && active_process != std::process::id() {
+                crate::place_capture::focused_bounds()
+            } else {
+                None
+            };
+            let careful = match (caret_point, bounds) {
+                (Some((cx, cy)), Some((left, top, right, bottom))) => {
+                    let inside = cx >= left - 4
+                        && cx <= right + 4
+                        && cy >= top - 4
+                        && cy <= bottom + 4;
+                    if inside {
+                        Some((cx + 12, cy + 10))
+                    } else {
+                        Some((left, bottom.saturating_add(10)))
+                    }
+                }
+                (Some((cx, cy)), None) => Some((cx + 12, cy + 10)),
+                (None, Some((left, _top, _right, bottom))) => {
+                    Some((left, bottom.saturating_add(10)))
+                }
+                (None, None) => None,
+            };
+            if let Some((px, py)) = careful {
+                target = MonitorFromPoint(Point { x: px, y: py }, NEAREST);
+                anchor = Some((px, py));
             }
         }
         let mut monitor = Monitor {

@@ -19,6 +19,24 @@ fn local_registration_survives_restart_and_forgetting_preserves_original_files()
 }
 
 #[test]
+fn bundled_models_are_listed_as_installed_but_not_managed() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("managed")).unwrap();
+    let bundled = dir.path().join("bundled");
+    let model = bundled.join("vosk-model-small-ru-0.22");
+    std::fs::create_dir_all(model.join("am")).unwrap();
+    std::fs::create_dir_all(model.join("conf")).unwrap();
+    std::fs::write(model.join("am/final.mdl"), b"fixture").unwrap();
+    std::fs::write(model.join("conf/model.conf"), b"fixture").unwrap();
+    let store = store.with_bundled(Some(bundled));
+    let rows = store.installed().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "vosk-model-small-ru-0.22");
+    assert!(!rows[0].managed);
+    assert!(store.remove(rows[0].id).is_err());
+}
+
+#[test]
 #[ignore = "Set VOSK_ZIP to the verified small RU archive"]
 fn corrupt_update_keeps_previous_model() {
     let dir = tempfile::tempdir().unwrap();

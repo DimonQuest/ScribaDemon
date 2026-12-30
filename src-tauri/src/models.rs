@@ -17,6 +17,10 @@ pub struct Installed {
 
 pub struct Store {
     root: PathBuf,
+    /// Optional folder next to the executable with models shipped by the
+    /// installer/portable archive (`models/`). They are listed as installed
+    /// but not managed by the download manager.
+    bundled: Option<PathBuf>,
 }
 fn validate(path: &Path) -> Result<()> {
     if !path.is_absolute()
@@ -37,11 +41,16 @@ impl Store {
         fs::create_dir_all(root).map_err(|_| "disk")?;
         let this = Self {
             root: root.to_owned(),
+            bundled: None,
         };
         this.db()?.execute_batch("CREATE TABLE IF NOT EXISTS models (
           id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, path TEXT UNIQUE COLLATE NOCASE NOT NULL
         )").map_err(|_|"disk")?;
         Ok(this)
+    }
+    pub fn with_bundled(mut self, dir: Option<PathBuf>) -> Self {
+        self.bundled = dir;
+        self
     }
     pub fn register(&self, path: &Path) -> Result<()> {
         validate(path)?;
@@ -77,9 +86,33 @@ impl Store {
                 })
             })
             .map_err(|_| "disk")?;
-        rows.collect::<rusqlite::Result<_>>().map_err(|_| "disk")
+        let mut rows: Vec<Installed> = rows
+            .collect::<rusqlite::Result<_>>()
+            .map_err(|_| "disk")?;
+        if let Some(dir) = &self.bundled {
+            for item in CATALOG {
+                if rows.iter().any(|row| row.name == item.name) {
+                    continue;
+                }
+                let path = dir.join(item.name);
+                if validate(&path).is_ok() {
+                    rows.push(Installed {
+                        id: 0,
+                        path: path.display().to_string(),
+                        managed: false,
+                        name: item.name.to_owned(),
+                    });
+                }
+            }
+        }
+        Ok(rows)
     }
     pub fn remove(&self, id: i64) -> Result<()> {
+        // Bundled models (id 0) are not stored in the database and cannot be
+        // removed through the manager.
+        if id <= 0 {
+            return Err("model");
+        }
         let row = self
             .installed()?
             .into_iter()
@@ -300,6 +333,7 @@ impl Store {
         let owned = jobs.clone();
         let store = Store {
             root: self.root.clone(),
+            bundled: None,
         };
         std::thread::spawn(move || {
             let error = store.download(entry, &owned).err();

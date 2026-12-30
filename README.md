@@ -6,7 +6,7 @@
 
 ## Статус
 
-Версия **1.0.0** — первый публичный выпуск: [GitHub Releases](https://github.com/DimonQuest/ScribaDemon/releases). Установщик и Portable включают библиотеки движка Vosk; модели Vosk в поставку не входят и устанавливаются отдельно из раздела «Модели». Аппаратные и ручные сценарии из [отчёта о готовности](docs/release-readiness.md) на разных машинах пока не выполнены — отчёт остаётся открытым.
+Версия **1.0.0** — первый публичный выпуск: [GitHub Releases](https://github.com/DimonQuest/ScribaDemon/releases). Установщик и Portable включают библиотеки движка Vosk и компактные модели Vosk для русского и английского — после установки можно сразу диктовать. Модели перевода и Balanced (GigaAM) устанавливаются отдельно. Аппаратные и ручные сценарии из [отчёта о готовности](docs/release-readiness.md) на разных машинах пока не выполнены — отчёт остаётся открытым.
 
 Поддерживаются два профиля: **Lite** на компактных моделях Vosk/CPU и **Balanced** на GigaAM v3 CTC для русского языка (локальный Python-воркер, около 1,5 ГБ RAM, без потокового предпросмотра). Quality недоступен. Ускорение CUDA и Vulkan реализовано на уровне стендовых адаптеров и в приложение пока не подключено. Код распространяется по лицензии [GPL-3.0-only](LICENSE).
 
@@ -48,7 +48,7 @@ ScribaDemon is a local dictation app for Windows 10 and 11 x64. The current buil
 
 ### Status
 
-Version **1.0.0** is the first public release: [GitHub Releases](https://github.com/DimonQuest/ScribaDemon/releases). The installer and Portable include the Vosk engine DLLs; Vosk models are not shipped and are installed separately from the Models page. The hardware and manual scenarios listed in the [release-readiness report](docs/release-readiness.md) have not been performed across machines yet — the report remains open.
+Version **1.0.0** is the first public release: [GitHub Releases](https://github.com/DimonQuest/ScribaDemon/releases). The installer and Portable include the Vosk engine DLLs and the small Vosk models for Russian and English — you can dictate right after installation. Translation models and Balanced (GigaAM) are installed separately. The hardware and manual scenarios listed in the [release-readiness report](docs/release-readiness.md) have not been performed across machines yet — the report remains open.
 
 Two profiles are supported: **Lite** with compact Vosk models on CPU and **Balanced** with GigaAM v3 CTC for Russian (a local Python worker, about 1.5 GB RAM, no streaming preview). Quality is unavailable. CUDA and Vulkan acceleration exist as benchmark adapters and are not connected to the application yet. The code is licensed under [GPL-3.0-only](LICENSE).
 

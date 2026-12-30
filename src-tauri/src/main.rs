@@ -125,7 +125,14 @@ fn main() {
         .setup(|app| {
             let path = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&path)?;
-            app.manage(scribademon::models::Store::open(&path.join("models")).map_err(std::io::Error::other)?);
+            let bundled = std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(|dir| dir.join("models")));
+            app.manage(
+                scribademon::models::Store::open(&path.join("models"))
+                    .map_err(std::io::Error::other)?
+                    .with_bundled(bundled),
+            );
             app.manage(scribademon::models::Jobs::default());
             let settings = Preferences::open(&path.join("settings.sqlite"))?;
             let hidden = settings.start_hidden()?;

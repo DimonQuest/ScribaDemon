@@ -260,11 +260,11 @@
         <ol class="steps">
           <li>
             <h3><span class="t" lang="ru">Скачайте и установите</span><span class="t" lang="en">Download and install</span></h3>
-            <p><span class="t" lang="ru">Установщик для текущего пользователя или Portable-архив (распакуйте в обычную папку). Windows 10/11 x64, компонент WebView2.</span><span class="t" lang="en">A per-user installer or a portable archive (unzip into a regular folder). Windows 10/11 x64, WebView2 runtime.</span></p>
+            <p><span class="t" lang="ru">Установщик для текущего пользователя или Portable-архив (распакуйте в обычную папку). Windows 10/11 x64, компонент WebView2. Движок Vosk и модели RU/EN уже внутри.</span><span class="t" lang="en">A per-user installer or a portable archive (unzip into a regular folder). Windows 10/11 x64, WebView2 runtime. The Vosk engine and the RU/EN models are included.</span></p>
           </li>
           <li>
             <h3><span class="t" lang="ru">Выберите модель</span><span class="t" lang="en">Choose a model</span></h3>
-            <p><span class="t" lang="ru">В разделе «Модели» скачайте модель Vosk (русскую или английскую) или укажите папку со своей моделью. Модели в поставку не входят.</span><span class="t" lang="en">In Models, download a Vosk model (Russian or English) or point to your own model folder. Models are not shipped with the app.</span></p>
+            <p><span class="t" lang="ru">В разделе «Модели» уже доступны компактные модели Vosk для русского и английского (входят в установщик) — выберите нужную. Другие модели можно скачать или указать свою папку.</span><span class="t" lang="en">The Models page already lists the small Vosk models for Russian and English (included in the installer) — pick one. Other models can be downloaded or a custom folder can be used.</span></p>
           </li>
           <li>
             <h3><span class="t" lang="ru">Диктуйте</span><span class="t" lang="en">Dictate</span></h3>
@@ -281,7 +281,7 @@
       <div class="wrap">
         <h2><span class="t" lang="ru">Что важно знать</span><span class="t" lang="en">Good to know</span></h2>
         <ul class="checks">
-          <li><span class="t" lang="ru">Модели распознавания и перевода не входят в установщик: Vosk-модели скачиваются из раздела «Модели», переводные готовятся отдельно.</span><span class="t" lang="en">Speech and translation models are not bundled: Vosk models are downloaded from the Models page, translation models are prepared separately.</span></li>
+          <li><span class="t" lang="ru">Установщик и Portable включают движок Vosk и компактные модели Vosk для русского и английского. Модели перевода и Balanced (GigaAM) ставятся отдельно.</span><span class="t" lang="en">The installer and Portable include the Vosk engine and the small Vosk models for Russian and English. Translation models and Balanced (GigaAM) are installed separately.</span></li>
           <li><span class="t" lang="ru">Balanced (GigaAM) требует локального Python-окружения, модели GigaAM и воркера рядом с программой — для большинства пользователей достаточно Lite.</span><span class="t" lang="en">Balanced (GigaAM) needs a local Python environment, the GigaAM model and the worker next to the app — Lite is enough for most users.</span></li>
           <li><span class="t" lang="ru">Подпись кода не настроена: SmartScreen может предупредить о неизвестном издателе.</span><span class="t" lang="en">Code signing is not configured: SmartScreen may warn about an unknown publisher.</span></li>
           <li><span class="t" lang="ru">Проверки на Windows 10, машинах без дискретной графики и живых сценариях ещё не завершены — подробности в отчёте о готовности в репозитории.</span><span class="t" lang="en">Checks on Windows 10, machines without a discrete GPU and live scenarios are still open — see the release-readiness report in the repository.</span></li>
@@ -300,7 +300,7 @@
           </details>
           <details>
             <summary><span class="t" lang="ru">Нужен ли интернет для диктовки?</span><span class="t" lang="en">Does dictation need the internet?</span></summary>
-            <p><span class="t" lang="ru">Нет. Распознавание речи, перевод и проверка орфографии работают локально. Интернет нужен только для скачивания моделей, проверки обновлений (её можно отключить) и внешних API, если вы их включите.</span><span class="t" lang="en">No. Recognition, translation and spell check run locally. The internet is needed only to download models, to check for updates (optional) and for external APIs if you enable them.</span></p>
+            <p><span class="t" lang="ru">Нет. Распознавание речи, перевод и проверка орфографии работают локально, а компактные модели Vosk уже входят в установщик. Интернет нужен только для дополнительных моделей, проверки обновлений (её можно отключить) и внешних API, если вы их включите.</span><span class="t" lang="en">No. Recognition, translation and spell check run locally, and the small Vosk models come with the installer. The internet is needed only for extra models, update checks (optional) and external APIs if you enable them.</span></p>
           </details>
           <details>
             <summary><span class="t" lang="ru">Куда уходят мои слова и аудио?</span><span class="t" lang="en">Where do my words and audio go?</span></summary>

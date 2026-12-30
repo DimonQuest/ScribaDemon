@@ -14,5 +14,6 @@ test("only activate verified matching models, after dictation ends",()=>{
  assert.equal(liteModel("ru",installed,false),"models/ru");
  assert.equal(liteModel("ru",installed,true),undefined);
  assert.equal(liteModel("en",installed,false),undefined);
- assert.equal(liteModel("ru",[{...installed[0],managed:false}],false),undefined);
+ // Bundled models (unmanaged, but named) are usable as well.
+ assert.equal(liteModel("ru",[{...installed[0],managed:false}],false),"models/ru");
 });

@@ -13,7 +13,7 @@ import { CommandSettings, readCommandPreferences, saveCommandPreferences } from 
 import { applyVoiceCommands, type VoiceCommand } from "./commands";
 import { TranslationSettings } from "./TranslationSettings";
 import { SetupWizard } from "./SetupWizard";
-import { readCompletion, saveCompletion, completionFromRecord, onboardingRecord, reconcileCompletion, type Completion } from "./onboarding";
+import { readCompletion, saveCompletion, completionFromRecord, onboardingRecord, reconcileCompletion, isBalancedModel, type Completion } from "./onboarding";
 import { About } from "./About";
 import { useUpdates } from "./useUpdates";
 import { ExternalApi } from "./ExternalApi";
@@ -116,6 +116,51 @@ function App() {
       }
       if (merged.completion.done) setWizard(false);
     }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  // A model path chosen on another machine, in a development build or in a
+  // previous installation folder may not work in this build (for example, the
+  // Balanced engine is not shipped). Prefer the same catalog model from the
+  // current installation, and otherwise fall back to an installed Lite model
+  // so dictation works right after install.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    const stored = localStorage.getItem("profile.path") || "";
+    if (!stored) return;
+    void (async () => {
+      try {
+        const models = await invoke<string[]>("local_speech_models").catch(() => [] as string[]);
+        const leaf = (value: string) => value.split(/[\\/]/).pop() ?? "";
+        const sameName = models.find((model) => leaf(model) === leaf(stored));
+        if (sameName && sameName !== stored && /^vosk-model-/.test(leaf(stored))) {
+          // Bundled models move with the installation folder.
+          if (!active) return;
+          localStorage.setItem("profile.path", sameName);
+          window.dispatchEvent(new Event("lite-ready"));
+          return;
+        }
+        if (isBalancedModel(stored)) {
+          const balanced = await invoke<string | null>("gigaam_model").catch(() => null);
+          if (typeof balanced === "string" && balanced) return;
+        } else {
+          const kind = await invoke<string>("speech_model_kind", { path: stored }).catch(() => "");
+          if (kind === "lite") return;
+          if (kind === "balanced") {
+            const balanced = await invoke<string | null>("gigaam_model").catch(() => null);
+            if (typeof balanced === "string" && balanced) return;
+          }
+        }
+        const fallback =
+          models.find((model) => leaf(model) === "vosk-model-small-ru-0.22") ??
+          models.find((model) => model.includes("vosk-model"));
+        if (!active || !fallback || fallback === stored) return;
+        localStorage.setItem("profile.path", fallback);
+        window.dispatchEvent(new Event("lite-ready"));
+      } catch {
+        /* keep the stored path */
+      }
+    })();
     return () => { active = false; };
   }, []);
   const [version, setVersion] = useState("1.0.0");

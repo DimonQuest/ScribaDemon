@@ -28,6 +28,9 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
+    "resources": {
+      "resources/vosk": "vosk"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"

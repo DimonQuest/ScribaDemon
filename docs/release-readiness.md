@@ -2,6 +2,10 @@
 
 **Отчёт о финальной проверке (GitHub #31), дополнен после ревью интеграционной ветки.** Дата проверки: 2026-12-28. Исходная ветка: `ticket-31-final-check` (поверх `integration` `a9835db`); исправления ревью выполнены в ветке `review-fixes` (база `integration` `b21ff15`). Это внутренний отчёт без открытия репозитория, тегов и релизов.
 
+> **Обновление 2026-12-30, перед выпуском 1.0.0.** С момента отчёта добавлены профиль Balanced (GigaAM v3 CTC для русского языка через локальный Python-воркер), выбор и замена модели, доработки плавающего окна (кнопка у курсора, закрепка 📌, редактирование, проверка орфографии), библиотеки Vosk в поставке (папка `vosk` рядом с exe) и публикация репозитория с выпуском 1.0.0. Автоматические проверки пройдены; невыполненными остаются проверки на Windows 10, чистой машине, CPU без дискретной графики, AMD/Intel, подпись кода и живые сценарии в реальных приложениях — они переносятся на следующие выпуски.
+>
+> **Update 2026-12-30, before the 1.0.0 release.** Since the report, the Balanced profile (GigaAM v3 CTC for Russian via a local Python worker), model choice and replacement, floating-window improvements (caret button, 📌 pin, editing, spell check), Vosk runtime DLLs in the package (`vosk` folder next to the exe) and repository publication with the 1.0.0 release were added. Automated checks pass; checks on Windows 10, clean machines, CPU-only, AMD/Intel, code signing and live scenarios in real applications remain open and move to later releases.
+
 ## Краткий вывод / Summary
 
 **Вердикт: NO-GO для публичного выпуска 1.0.** Автоматическая часть кандидата 1.0.0 проходит; материалы открытого проекта и лицензия подготовлены. Выпуск блокируют непроверенные аппаратные и ручные сценарии: Windows 10, CPU без дискретной графики, AMD и Intel, замеры задержек окна/предпросмотра/обработки, простой, физический микрофон, реальные приложения и установщик на чистых машинах, а также отсутствие профилей Balanced/Quality и подключения GPU-ускорения к приложению. Условие «потеря текста или чужая вставка блокирует выпуск» проверено только автоматическими тестами логики, но не на живых приложениях.

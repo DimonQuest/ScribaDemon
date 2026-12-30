@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -14,13 +14,16 @@ test("the Windows bundle produces an NSIS installer for current users", () => {
   assert.equal(conf.bundle.windows?.nsis?.installMode, "currentUser");
 });
 
-test("the bundle ships no models, resources or signing-dependent updater artifacts", () => {
-  assert.equal(conf.bundle.resources, undefined);
+test("the bundle ships only the Vosk runtime, never models or signing-dependent updater artifacts", () => {
+  assert.deepEqual(conf.bundle.resources, { "resources/vosk": "vosk" });
   assert.notEqual(conf.bundle.createUpdaterArtifacts, true);
   const serialized = JSON.stringify(conf.bundle).toLowerCase();
-  assert.ok(!serialized.includes("vosk"), "model weights must stay out of the bundle");
+  assert.ok(!serialized.includes("model"), "model weights must stay out of the bundle");
   assert.ok(!serialized.includes("opus"), "translation model weights must stay out of the bundle");
   assert.ok(!serialized.includes("api_key") && !serialized.includes("secret"), "no secrets in the bundle");
+  const runtimeFiles = readdirSync(join(root, "src-tauri", "resources", "vosk"));
+  assert.ok(runtimeFiles.length >= 4 && runtimeFiles.every(file => file.endsWith(".dll")));
+  assert.ok(runtimeFiles.includes("libvosk.dll"));
 });
 
 test("the bundle does not change the stable per-user data location", () => {
@@ -30,6 +33,7 @@ test("the bundle does not change the stable per-user data location", () => {
 test("CI builds the installer and a portable archive from the locked build", () => {
   assert.match(workflow, /npm run tauri -- build --bundles nsis -- --locked/);
   assert.match(workflow, /Compress-Archive/);
+  assert.match(workflow, /Copy-Item -Recurse src-tauri\/resources\/vosk portable\/vosk/);
   assert.match(workflow, /ScribaDemon-installer-x64/);
   assert.match(workflow, /ScribaDemon-portable-x64/);
   assert.match(workflow, /git diff --exit-code -- package-lock\.json src-tauri\/Cargo\.lock/);

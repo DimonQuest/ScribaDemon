@@ -2,7 +2,11 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/); версии следуют [SemVer](https://semver.org/lang/ru/). / Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## Не выпущено / Unreleased
+## 1.0.0 — 2026-12-30
+
+Первый публичный выпуск. Локальная диктовка для Windows 10/11 x64: профили Lite (Vosk) и Balanced (GigaAM v3 CTC для русского), установщик NSIS и Portable. / First public release. Local dictation for Windows 10/11 x64: Lite (Vosk) and Balanced (GigaAM v3 CTC for Russian) profiles, NSIS installer and Portable.
+
+### Исправлено и улучшено после кандидата / Fixed and improved after the candidate
 
 - Правый Ctrl запускает и завершает диктовку одиночным нажатием; быстрые двойные нажатия считаются одним переключателем. / Right Ctrl starts and stops dictation with a single tap; quick double taps count as one toggle.
 - Автоматическая вставка в поля без поддержки Edit/RichEdit (браузеры, мессенджеры) одним Ctrl+V через буфер обмена; поля паролей и неизвестные адресаты остаются вручную. / Automatic insertion into non-Edit/RichEdit fields (browsers, messengers) via one Ctrl+V through the clipboard; password fields and unknown targets stay manual.
@@ -15,11 +19,7 @@
 - Проверка орфографии в редактируемом окне текста: подчёркивания ошибочных слов по словарям Windows (русский/английский, офлайн), подсказки по клику на слово и замена по клику на вариант. / Spell check in the editable transcript window: underlined misspelled words via the offline Windows dictionaries (Russian/English), suggestions on word click and replacement on suggestion click.
 - Плавающая кнопка микрофона стала полупрозрачной (около 50–75% прозрачности); в браузерах и Electron-приложениях без Win32-курсора она появляется у активного поля ввода (через UI Automation), а не в углу монитора. / The floating microphone button is now translucent (about 50–75% transparency); in browsers and Electron apps without a Win32 caret it is placed at the focused input field (via UI Automation) instead of a monitor corner.
 
-## 1.0.0 — кандидат на выпуск (release candidate), 2026-12-28
-
-Публичный выпуск не создан. Кандидат подготовлен для финальной проверки; аппаратные и ручные сценарии из [отчёта о готовности](docs/release-readiness.md) ещё не выполнены. / No public release has been created. This candidate is prepared for final verification; hardware and manual scenarios from the [release-readiness report](docs/release-readiness.md) are still open.
-
-### Добавлено / Added
+### Добавлено (кандидат 1.0.0) / Added (1.0.0 candidate)
 
 - Локальная диктовка RU/EN на Vosk с потоковым предпросмотром, выбором микрофона, шумоподавлением и остановкой после паузы; плавающая кнопка у курсора, режим клавиатуры и закреплённая позиция. / Local RU/EN Vosk dictation with streaming preview, microphone selection, noise attenuation and pause-based stop; floating caret button, keyboard mode and pinned fallback.
 - Горячие клавиши, удержание, отмена по Esc, трей и автозапуск. / Hotkeys, push-to-talk, Esc cancel, tray and autostart.
@@ -33,9 +33,9 @@
 - Установщик NSIS, Portable-сборка и отключаемая проверка обновлений GitHub Releases с подтверждаемой установкой. / NSIS installer, Portable build and opt-out GitHub Releases update checks with confirmed installation.
 - Материалы открытого проекта: GPL-3.0-only, README RU/EN, правила участия и поведения, политики безопасности и приватности, шаблоны GitHub, отчёт о готовности. / Open-project materials: GPL-3.0-only, RU/EN README, contribution and conduct rules, security and privacy policies, GitHub templates and the release-readiness report.
 
-### Ограничения кандидата / Candidate limitations
+### Ограничения / Limitations
 
-- Поддерживается только профиль Lite (Vosk/CPU); Balanced и Quality недоступны. / Only the Lite profile (Vosk/CPU) is supported; Balanced and Quality are unavailable.
+- Профиль Lite работает на Vosk/CPU; модели Vosk в поставку не входят и устанавливаются через раздел «Модели» (нужен интернет). Профиль Balanced (GigaAM v3 CTC, только русский) требует локального Python-окружения, модели GigaAM и воркера `tools/gigaam/worker.py` рядом с exe — они в поставку не входят. Quality недоступен. / Lite runs on Vosk/CPU; Vosk models are not shipped and are installed from Models (internet required). Balanced (GigaAM v3 CTC, Russian only) needs a local Python environment, the GigaAM model and the `tools/gigaam/worker.py` worker next to the exe — none of them is shipped. Quality is unavailable.
 - Ускорение CUDA/Vulkan проверено только в стендовых адаптерах и не подключено к приложению. / CUDA/Vulkan acceleration exists only in benchmark adapters and is not connected to the app.
 - Подпись кода не настроена; телеметрия только сохраняет переключатель и ничего не отправляет. / Code signing is not configured; the telemetry switch only persists the choice and sends nothing.
 - Не выполнены проверки на Windows 10, CPU без дискретной графики, AMD и Intel, замеры задержек окна/предпросмотра/обработки, простоя, физического микрофона, реальных приложений и установщика на чистых машинах. / Checks on Windows 10, CPU-only, AMD and Intel, window/preview/processing latency, idle load, a physical microphone, real applications and the installer on clean machines have not been performed.

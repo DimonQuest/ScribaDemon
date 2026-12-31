@@ -27,6 +27,9 @@ html = html.replace(
 );
 html = html.replace(/Скачайте ScribaDemon \d+\.\d+\.\d+/g, `Скачайте ScribaDemon ${version}`);
 html = html.replace(/Download ScribaDemon \d+\.\d+\.\d+/g, `Download ScribaDemon ${version}`);
+// Cache busters for the stylesheet and the script follow the version too.
+html = html.replace(/styles\.css\?v=[^"]+/, `styles.css?v=${version}`);
+html = html.replace(/main\.js\?v=[^"]+/, `main.js?v=${version}`);
 
 if (html !== before) {
   writeFileSync(page, html, "utf8");

@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScribaDemon — локальная диктовка для Windows: офлайн-распознавание речи без облака</title>
+  <meta name="description" content="ScribaDemon — бесплатная локальная диктовка для Windows 10/11: офлайн-распознавание русской и английской речи (Vosk, GigaAM), плавающее окно у курсора, черновики, перевод и проверка орфографии. Текст не отправляется в облако. Local offline dictation for Windows.">
+  <meta name="keywords" content="диктовка, распознавание речи, speech to text, офлайн, Windows, Vosk, GigaAM, локальная диктовка, голосовой ввод, русский, транскрибация, privacy, offline dictation">
+  <meta name="author" content="DimonQuest">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#0b0820">
+  <link rel="canonical" href="https://dimonquest.github.io/ScribaDemon/">
+  <link rel="icon" type="image/png" href="assets/icon-256.png">
+  <link rel="apple-touch-icon" href="assets/icon-256.png">
+  <link rel="stylesheet" href="styles.css?v=1.1.0">
+  <link rel="sitemap" type="application/xml" href="sitemap.xml">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ScribaDemon">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:url" content="https://dimonquest.github.io/ScribaDemon/">
+  <meta property="og:title" content="ScribaDemon — локальная диктовка для Windows">
+  <meta property="og:description" content="Офлайн-распознавание речи (Vosk и GigaAM), плавающее окно у курсора, черновики, перевод и проверка орфографии. Бесплатно, GPL-3.0, Windows 10/11.">
+  <meta property="og:image" content="https://dimonquest.github.io/ScribaDemon/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ScribaDemon — локальная диктовка для Windows">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ScribaDemon — локальная диктовка для Windows">
+  <meta name="twitter:description" content="Офлайн-распознавание речи (Vosk и GigaAM), плавающее окно у курсора, черновики, перевод и проверка орфографии.">
+  <meta name="twitter:image" content="https://dimonquest.github.io/ScribaDemon/assets/og.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://dimonquest.github.io/ScribaDemon/#website",
+        "url": "https://dimonquest.github.io/ScribaDemon/",
+        "name": "ScribaDemon",
+        "description": "Локальная диктовка для Windows с офлайн-распознаванием речи Vosk и GigaAM.",
+        "inLanguage": ["ru", "en"],
+        "publisher": {"@id": "https://dimonquest.github.io/ScribaDemon/#author"}
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://dimonquest.github.io/ScribaDemon/#author",
+        "name": "DimonQuest",
+        "url": "https://github.com/DimonQuest",
+        "sameAs": ["https://github.com/DimonQuest"]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://dimonquest.github.io/ScribaDemon/#app",
+        "name": "ScribaDemon",
+        "url": "https://dimonquest.github.io/ScribaDemon/",
+        "description": "Бесплатная локальная диктовка для Windows: офлайн-распознавание речи Vosk (русский и английский) и GigaAM v3 CTC (русский), плавающее окно у курсора, черновики, история, перевод RU↔EN, проверка орфографии и голосовые команды.",
+        "applicationCategory": "UtilitiesApplication",
+        "applicationSubCategory": "Speech to text",
+        "operatingSystem": "Windows 10, Windows 11",
+        "softwareVersion": "1.1.0",
+        "datePublished": "2026-12-31",
+        "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "isAccessibleForFree": true,
+        "inLanguage": ["ru", "en"],
+        "downloadUrl": "https://github.com/DimonQuest/ScribaDemon/releases/download/v1.1.0/ScribaDemon_1.1.0_x64-setup.exe",
+        "installUrl": "https://github.com/DimonQuest/ScribaDemon/releases/latest",
+        "screenshot": [
+          "https://dimonquest.github.io/ScribaDemon/assets/screenshot-main.png",
+          "https://dimonquest.github.io/ScribaDemon/assets/screenshot-models.png",
+          "https://dimonquest.github.io/ScribaDemon/assets/screenshot-overlay.png"
+        ],
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+        "author": {"@id": "https://dimonquest.github.io/ScribaDemon/#author"},
+        "sameAs": ["https://github.com/DimonQuest/ScribaDemon"]
+      },
+      {
+        "@type": "HowTo",
+        "@id": "https://dimonquest.github.io/ScribaDemon/#howto",
+        "name": "Как начать пользоваться ScribaDemon",
+        "inLanguage": "ru",
+        "step": [
+          {"@type": "HowToStep", "position": 1, "name": "Скачайте и установите", "text": "Скачайте установщик ScribaDemon для Windows 10/11 x64 или Portable-архив и запустите приложение."},
+          {"@type": "HowToStep", "position": 2, "name": "Выберите модель", "text": "В мастере первого запуска или в разделе «Модели» скачайте модель Vosk (русскую ≈44 МБ или английскую ≈39 МБ). Профиль Balanced (GigaAM) ставится там же отдельной кнопкой (≈670 МБ)."},
+          {"@type": "HowToStep", "position": 3, "name": "Диктуйте", "text": "Поставьте курсор в любое поле, нажмите правый Ctrl один раз, продиктуйте и нажмите ещё раз — текст появится в поле."}
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://dimonquest.github.io/ScribaDemon/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "ScribaDemon бесплатный?",
+            "acceptedAnswer": {"@type": "Answer", "text": "Да. Приложение и исходный код бесплатны, лицензия GPL-3.0-only. Нет подписки, аккаунта и телеметрии."}
+          },
+          {
+            "@type": "Question",
+            "name": "Нужен ли интернет для диктовки?",
+            "acceptedAnswer": {"@type": "Answer", "text": "Интернет нужен только для первой загрузки модели (кнопка «Скачать» в мастере или в «Моделях»); после этого распознавание, перевод и проверка орфографии работают офлайн. Интернет также нужен для проверки обновлений (её можно отключить) и внешних API, если вы их включите."}
+          },
+          {
+            "@type": "Question",
+            "name": "Куда уходят мои слова и аудио?",
+            "acceptedAnswer": {"@type": "Answer", "text": "Никуда: аудио не сохраняется и не отправляется в сеть, текст обрабатывается на вашем компьютере. Черновики и история шифруются средствами Windows (DPAPI) и хранятся локально."}
+          },
+          {
+            "@type": "Question",
+            "name": "Какие версии Windows поддерживаются?",
+            "acceptedAnswer": {"@type": "Answer", "text": "Windows 10 и Windows 11 x64. Нужен компонент WebView2 (в Windows 11 уже установлен)."}
+          },
+          {
+            "@type": "Question",
+            "name": "Чем профиль Balanced отличается от Lite?",
+            "acceptedAnswer": {"@type": "Answer", "text": "Lite использует компактные модели Vosk на CPU (русский и английский, около 0,3 ГБ RAM, потоковый предпросмотр). Balanced использует GigaAM v3 CTC для русского языка — распознаёт точнее, но занимает около 1,5 ГБ RAM и работает без потокового предпросмотра; он ставится из раздела «Модели» кнопкой «Скачать и установить» (≈670 МБ: модель, самодостаточное Python-окружение и воркер)."}
+          },
+          {
+            "@type": "Question",
+            "name": "Как вставить текст в браузер или мессенджер?",
+            "acceptedAnswer": {"@type": "Answer", "text": "В стандартные поля Edit и RichEdit текст вставляется напрямую. В браузерах и мессенджерах приложение вставляет текст одним нажатием Ctrl+V через буфер обмена. Поля паролей и неизвестные адресаты остаются только для ручной вставки."}
+          },
+          {
+            "@type": "Question",
+            "name": "Есть ли английский язык и перевод?",
+            "acceptedAnswer": {"@type": "Answer", "text": "Да: модель Vosk для английского и перевод RU↔EN по раскладке клавиатуры через локальный OPUS-MT или внешний API. GigaAM (Balanced) распознаёт только русский."}
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="grid-lines"></span></div>
+
+  <a class="skip" href="#main"><span class="t" lang="ru">К содержимому</span><span class="t" lang="en">Skip to content</span></a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="#top">
+        <img src="assets/icon-256.png" width="34" height="34" alt="ScribaDemon">
+        <span>ScribaDemon</span>
+      </a>
+      <nav class="nav" aria-label="Основная навигация">
+        <a href="#features"><span class="t" lang="ru">Возможности</span><span class="t" lang="en">Features</span></a>
+        <a href="#profiles"><span class="t" lang="ru">Профили</span><span class="t" lang="en">Profiles</span></a>
+        <a href="#shots"><span class="t" lang="ru">Скриншоты</span><span class="t" lang="en">Screenshots</span></a>
+        <a href="#start"><span class="t" lang="ru">Как начать</span><span class="t" lang="en">Get started</span></a>
+        <a href="#faq"><span class="t" lang="ru">Вопросы</span><span class="t" lang="en">FAQ</span></a>
+        <a href="https://github.com/DimonQuest/ScribaDemon" rel="noopener">GitHub</a>
+        <button id="lang" class="lang" type="button" aria-label="Switch language">EN</button>
+        <a class="btn btn-sm btn-primary" href="https://github.com/DimonQuest/ScribaDemon/releases/latest" rel="noopener"><span class="t" lang="ru">Скачать</span><span class="t" lang="en">Download</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div class="hero-text">
+          <p class="badge"><span class="dot"></span> v1.1.0 · Windows 10/11 x64 · GPL-3.0</p>
+          <h1>
+            <span class="t" lang="ru">Диктовка для Windows, которая <em>не отправляет текст в облако</em></span>
+            <span class="t" lang="en">Dictation for Windows that <em>never sends your text to the cloud</em></span>
+          </h1>
+          <p class="lead">
+            <span class="t" lang="ru">ScribaDemon превращает голос в текст в любом окне: браузере, мессенджере, редакторе или «Блокноте». Распознавание речи идёт локально, на вашем компьютере — бесплатно, без подписки и аккаунта.</span>
+            <span class="t" lang="en">ScribaDemon turns speech into text in any window: a browser, a messenger, an editor or Notepad. Recognition runs locally on your own computer — free, no subscription, no account.</span>
+          </p>
+          <div class="cta">
+            <a class="btn btn-primary btn-lg" href="https://github.com/DimonQuest/ScribaDemon/releases/download/v1.1.0/ScribaDemon_1.1.0_x64-setup.exe" rel="noopener">
+              <span class="t" lang="ru">Скачать установщик</span><span class="t" lang="en">Download installer</span>
+            </a>
+            <a class="btn btn-lg" href="https://github.com/DimonQuest/ScribaDemon/releases/latest/download/ScribaDemon-portable-x64.zip" rel="noopener">
+              <span class="t" lang="ru">Portable-версия</span><span class="t" lang="en">Portable build</span>
+            </a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/DimonQuest/ScribaDemon" rel="noopener">
+              <span class="t" lang="ru">Исходный код</span><span class="t" lang="en">Source code</span>
+            </a>
+          </div>
+          <ul class="chips" aria-label="Ключевые факты">
+            <li><span class="t" lang="ru">Установщик 11 МБ</span><span class="t" lang="en">11 MB installer</span></li>
+            <li><span class="t" lang="ru">Модели по кнопке</span><span class="t" lang="en">Models on demand</span></li>
+            <li><span class="t" lang="ru">Без телеметрии</span><span class="t" lang="en">No telemetry</span></li>
+            <li>GPL-3.0</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual" aria-hidden="false">
+          <div class="shot-frame">
+            <img src="assets/screenshot-main.png" width="996" height="739" alt="Главное окно ScribaDemon: локальная диктовка, выбор микрофона, модели и профиля" fetchpriority="high">
+          </div>
+          <div class="float-card fc1">
+            <span class="fc-ico">🎙️</span>
+            <div><strong><span class="t" lang="ru">Правый Ctrl</span><span class="t" lang="en">Right Ctrl</span></strong><small><span class="t" lang="ru">одно нажатие — старт и стоп</span><span class="t" lang="en">one tap — start and stop</span></small></div>
+          </div>
+          <div class="float-card fc2">
+            <span class="fc-ico">📌</span>
+            <div><strong><span class="t" lang="ru">Окно у курсора</span><span class="t" lang="en">Window at the caret</span></strong><small><span class="t" lang="ru">закрепка, правка, орфография</span><span class="t" lang="en">pin, edit, spell check</span></small></div>
+          </div>
+          <div class="wave" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="wrap">
+        <p class="eyebrow"><span class="t" lang="ru">Возможности</span><span class="t" lang="en">Features</span></p>
+        <h2><span class="t" lang="ru">Что умеет ScribaDemon</span><span class="t" lang="en">What ScribaDemon can do</span></h2>
+        <p class="section-lead">
+          <span class="t" lang="ru">Диктовка, вставка и обработка текста в одном приложении — от нажатия клавиши до результата в активном поле.</span>
+          <span class="t" lang="en">Dictation, insertion and text processing in one app — from a key press to the result in the active field.</span>
+        </p>
+
+        <div class="bento">
+          <article class="feat feat-hero reveal">
+            <div class="feat-hero-copy">
+              <span class="ico">🔒</span>
+              <h3><span class="t" lang="ru">Офлайн и приватно</span><span class="t" lang="en">Offline and private</span></h3>
+              <p><span class="t" lang="ru">Аудио не сохраняется и не уходит в сеть. Текст, черновики и история остаются на компьютере; черновики и история зашифрованы Windows DPAPI. Ключи внешних API хранятся в защищённом хранилище Windows.</span><span class="t" lang="en">Audio is never stored or sent. Text, drafts and history stay on your machine; drafts and history are encrypted with Windows DPAPI. External API keys are kept in the Windows credential storage.</span></p>
+            </div>
+            <div class="feat-art" aria-hidden="true"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span></div>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-violet">🎙️</span>
+            <h3><span class="t" lang="ru">Два профиля качества</span><span class="t" lang="en">Two quality profiles</span></h3>
+            <p><span class="t" lang="ru">Lite — компактные модели Vosk на CPU (RU/EN, ≈0,3 ГБ RAM, потоковый предпросмотр). Balanced — GigaAM v3 CTC для русского: точнее, ≈1,5 ГБ RAM, ставится из приложения.</span><span class="t" lang="en">Lite — compact Vosk models on CPU (RU/EN, ≈0.3 GB RAM, streaming preview). Balanced — GigaAM v3 CTC for Russian: more accurate, ≈1.5 GB RAM, installed from the app.</span></p>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-pink">📌</span>
+            <h3><span class="t" lang="ru">Плавающее окно у курсора</span><span class="t" lang="en">Floating window at the caret</span></h3>
+            <p><span class="t" lang="ru">Полупрозрачная кнопка микрофона рядом с текстовым курсором; окно результата можно перетаскивать, закреплять кнопкой 📌, править и копировать. В браузерах кнопка появляется у активного поля ввода.</span><span class="t" lang="en">A translucent microphone button next to the text caret; the result window can be dragged, pinned with 📌, edited and copied. In browsers the button appears at the focused input field.</span></p>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-cyan">⌨️</span>
+            <h3><span class="t" lang="ru">Правый Ctrl одним нажатием</span><span class="t" lang="en">Single-tap Right Ctrl</span></h3>
+            <p><span class="t" lang="ru">Одно нажатие — старт и стоп, Esc — отмена, удержание для push-to-talk, автостоп после паузы и подавление тихого шума.</span><span class="t" lang="en">A single tap starts and stops, Esc cancels, press-and-hold for push-to-talk, auto-stop after a pause and quiet-noise attenuation.</span></p>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-lime">🖊️</span>
+            <h3><span class="t" lang="ru">Умная вставка в любое поле</span><span class="t" lang="en">Smart insertion anywhere</span></h3>
+            <p><span class="t" lang="ru">Прямая вставка в Edit/RichEdit и одно Ctrl+V через буфер обмена — в браузерах и мессенджерах. Поля паролей и неизвестные адресаты остаются вручную, адресат проверяется повторно.</span><span class="t" lang="en">Direct insertion into Edit/RichEdit and one Ctrl+V through the clipboard for browsers and messengers. Password fields and unknown targets stay manual, the target is re-checked.</span></p>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-amber">📝</span>
+            <h3><span class="t" lang="ru">Черновики и места ввода</span><span class="t" lang="en">Drafts and input places</span></h3>
+            <p><span class="t" lang="ru">Отдельный черновик для приложения, окна, чата, вкладки или документа; восстановление после сбоя, срок хранения и режим инкогнито.</span><span class="t" lang="en">A separate draft per app, window, chat, tab or document; crash recovery, retention and incognito mode.</span></p>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-sky">🌐</span>
+            <h3><span class="t" lang="ru">Перевод, словарь и команды</span><span class="t" lang="en">Translation, dictionary, commands</span></h3>
+            <p><span class="t" lang="ru">Перевод RU↔EN по раскладке клавиатуры локальной моделью OPUS-MT или через внешний API, словарь замен с импортом и экспортом, голосовые команды пунктуации.</span><span class="t" lang="en">RU↔EN translation by keyboard layout with a local OPUS-MT model or an external API, a replacement dictionary with import/export, voice punctuation commands.</span></p>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-green">✅</span>
+            <h3><span class="t" lang="ru">Проверка орфографии</span><span class="t" lang="en">Spell check</span></h3>
+            <p><span class="t" lang="ru">Ошибочные слова подчёркиваются в окне правки, клик показывает варианты замены — по офлайн-словарям Windows, текст никуда не отправляется.</span><span class="t" lang="en">Misspelled words are underlined in the editing window, clicking shows replacements — using the offline Windows dictionaries; the text never leaves the machine.</span></p>
+          </article>
+
+          <article class="feat reveal">
+            <span class="ico ico-red">⚙️</span>
+            <h3><span class="t" lang="ru">Своя модель и внешние API</span><span class="t" lang="en">Your own model and external APIs</span></h3>
+            <p><span class="t" lang="ru">Укажите путь к любой папке модели Vosk или GigaAM. Распознавание, перевод и улучшение текста можно переключить на OpenAI-совместимый сервис, LM Studio или Ollama.</span><span class="t" lang="en">Point it at any Vosk or GigaAM model folder. Recognition, translation and text enhancement can be switched to an OpenAI-compatible service, LM Studio or Ollama.</span></p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="profiles">
+      <div class="wrap">
+        <p class="eyebrow"><span class="t" lang="ru">Профили</span><span class="t" lang="en">Profiles</span></p>
+        <h2><span class="t" lang="ru">Lite или Balanced — выбирайте под задачу</span><span class="t" lang="en">Lite or Balanced — pick what fits</span></h2>
+        <p class="section-lead">
+          <span class="t" lang="ru">Оба профиля ставятся из приложения по кнопке — в установщик модели не входят, поэтому он весит всего ≈11 МБ.</span>
+          <span class="t" lang="en">Both profiles are installed from the app with one button — models are not bundled, which is why the installer is only ≈11 MB.</span>
+        </p>
+        <div class="compare">
+          <article class="plan reveal">
+            <header><h3>Lite</h3><span class="plan-tag tag-lite">Vosk · CPU</span></header>
+            <ul>
+              <li><span class="t" lang="ru">Русский и английский языки</span><span class="t" lang="en">Russian and English</span></li>
+              <li><span class="t" lang="ru">Потоковый предпросмотр при диктовке</span><span class="t" lang="en">Streaming preview while dictating</span></li>
+              <li><span class="t" lang="ru">≈0,3 ГБ RAM, любая Windows 10/11 x64</span><span class="t" lang="en">≈0.3 GB RAM, any Windows 10/11 x64</span></li>
+              <li><span class="t" lang="ru">Модель RU ≈44 МБ, EN ≈39 МБ — скачивается в мастере</span><span class="t" lang="en">Model RU ≈44 MB, EN ≈39 MB — downloaded in the wizard</span></li>
+            </ul>
+            <p class="plan-note"><span class="t" lang="ru">Подходит для большинства задач.</span><span class="t" lang="en">A good fit for most tasks.</span></p>
+          </article>
+          <article class="plan plan-hot reveal">
+            <header><h3>Balanced</h3><span class="plan-tag tag-balanced">GigaAM v3 CTC · RU</span></header>
+            <ul>
+              <li><span class="t" lang="ru">Точнее распознаёт русскую речь</span><span class="t" lang="en">More accurate Russian recognition</span></li>
+              <li><span class="t" lang="ru">≈1,5 ГБ RAM, без потокового предпросмотра</span><span class="t" lang="en">≈1.5 GB RAM, no streaming preview</span></li>
+              <li><span class="t" lang="ru">Аддон ≈670 МБ: модель, Python-окружение и воркер</span><span class="t" lang="en">≈670 MB add-on: model, Python environment and worker</span></li>
+              <li><span class="t" lang="ru">Ставится из «Моделей» кнопкой «Скачать и установить»</span><span class="t" lang="en">Installed from Models with the Download and install button</span></li>
+            </ul>
+            <p class="plan-note"><span class="t" lang="ru">Для тех, кому важна максимальная точность.</span><span class="t" lang="en">For those who need maximum accuracy.</span></p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="shots">
+      <div class="wrap">
+        <p class="eyebrow"><span class="t" lang="ru">Скриншоты</span><span class="t" lang="en">Screenshots</span></p>
+        <h2><span class="t" lang="ru">Как это выглядит</span><span class="t" lang="en">How it looks</span></h2>
+        <div class="shots">
+          <figure class="shot reveal">
+            <img src="assets/screenshot-models.png" width="996" height="739" loading="lazy" alt="Раздел «Модели»: профили Lite и Balanced, расход RAM, своя модель по пути к папке">
+            <figcaption><span class="t" lang="ru">«Модели»: Lite и Balanced, расход RAM, своя модель по пути к папке</span><span class="t" lang="en">Models: Lite and Balanced, RAM use, a custom model folder</span></figcaption>
+          </figure>
+          <figure class="shot shot-wide reveal">
+            <img src="assets/screenshot-overlay.png" width="1132" height="640" loading="lazy" alt="Плавающее окно диктовки над «Блокнотом»: кнопка «Стоп», таймер, уровень сигнала и кнопка закрепки">
+            <figcaption><span class="t" lang="ru">Плавающее окно над «Блокнотом»: «Стоп», таймер, уровень сигнала и закрепка 📌</span><span class="t" lang="en">The floating window over Notepad: Stop, timer, level meter and the 📌 pin</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="start">
+      <div class="wrap">
+        <p class="eyebrow"><span class="t" lang="ru">Как начать</span><span class="t" lang="en">Get started</span></p>
+        <h2><span class="t" lang="ru">Три шага — и можно диктовать</span><span class="t" lang="en">Three steps and you can dictate</span></h2>
+        <ol class="steps">
+          <li class="reveal">
+            <span class="step-num">1</span>
+            <h3><span class="t" lang="ru">Скачайте и установите</span><span class="t" lang="en">Download and install</span></h3>
+            <p><span class="t" lang="ru">Установщик для текущего пользователя или Portable-архив (распакуйте в обычную папку). Windows 10/11 x64, компонент WebView2. Установщик ≈11 МБ — движок Vosk уже внутри.</span><span class="t" lang="en">A per-user installer or a portable archive (unzip into a regular folder). Windows 10/11 x64, WebView2 runtime. The installer is ≈11 MB and already includes the Vosk engine.</span></p>
+          </li>
+          <li class="reveal">
+            <span class="step-num">2</span>
+            <h3><span class="t" lang="ru">Выберите модель</span><span class="t" lang="en">Choose a model</span></h3>
+            <p><span class="t" lang="ru">Мастер первого запуска предложит скачать модель для выбранного языка (RU ≈44 МБ, EN ≈39 МБ). Профиль Balanced (GigaAM) ставится там же или в «Моделях» отдельной кнопкой (≈670 МБ).</span><span class="t" lang="en">The first-run wizard offers to download the model for the chosen language (RU ≈44 MB, EN ≈39 MB). The Balanced profile (GigaAM) is installed there or on the Models page with a separate button (≈670 MB).</span></p>
+          </li>
+          <li class="reveal">
+            <span class="step-num">3</span>
+            <h3><span class="t" lang="ru">Диктуйте</span><span class="t" lang="en">Dictate</span></h3>
+            <p><span class="t" lang="ru">Поставьте курсор в любое поле, нажмите правый Ctrl один раз, продиктуйте и нажмите ещё раз — текст появится в поле.</span><span class="t" lang="en">Put the caret into any field, tap Right Ctrl once, dictate and tap again — the text appears in the field.</span></p>
+          </li>
+        </ol>
+        <p class="center">
+          <a class="btn btn-primary btn-lg" href="https://github.com/DimonQuest/ScribaDemon/releases/latest" rel="noopener"><span class="t" lang="ru">Открыть последний релиз</span><span class="t" lang="en">Open the latest release</span></a>
+        </p>
+      </div>
+    </section>
+
+    <section class="section alt" id="limits">
+      <div class="wrap">
+        <p class="eyebrow"><span class="t" lang="ru">Честно</span><span class="t" lang="en">Honest notes</span></p>
+        <h2><span class="t" lang="ru">Что важно знать</span><span class="t" lang="en">Good to know</span></h2>
+        <ul class="notes">
+          <li class="reveal"><span class="note-ico">ℹ️</span><span class="t" lang="ru">Установщик и Portable небольшие: внутри движок Vosk, а модели распознавания скачиваются при первом запуске (RU ≈44 МБ, EN ≈39 МБ). Профиль Balanced (GigaAM) ставится отдельной кнопкой в «Моделях» (≈670 МБ).</span><span class="t" lang="en">The installer and Portable are small: they include the Vosk engine, while speech models are downloaded during the first run (RU ≈44 MB, EN ≈39 MB). The Balanced profile (GigaAM) is installed with a separate button on the Models page (≈670 MB).</span></li>
+          <li class="reveal"><span class="note-ico">🧠</span><span class="t" lang="ru">Balanced (GigaAM) распознаёт только русский язык и занимает ≈1,5 ГБ RAM; для большинства задач достаточно Lite.</span><span class="t" lang="en">Balanced (GigaAM) recognizes Russian only and uses ≈1.5 GB RAM; Lite is enough for most tasks.</span></li>
+          <li class="reveal"><span class="note-ico">🛡️</span><span class="t" lang="ru">Подпись кода не настроена: SmartScreen может предупредить о неизвестном издателе — «Подробнее» → «Выполнить в любом случае».</span><span class="t" lang="en">Code signing is not configured: SmartScreen may warn about an unknown publisher — More info → Run anyway.</span></li>
+          <li class="reveal"><span class="note-ico">🧪</span><span class="t" lang="ru">Проверки на Windows 10, машинах без дискретной графики и живых сценариях ещё не завершены — подробности в отчёте о готовности в репозитории.</span><span class="t" lang="en">Checks on Windows 10, machines without a discrete GPU and live scenarios are still open — see the release-readiness report in the repository.</span></li>
+          <li class="reveal"><span class="note-ico">⚡</span><span class="t" lang="ru">Профиль Quality пока недоступен; CUDA/Vulkan не подключены к приложению.</span><span class="t" lang="en">The Quality profile is not available yet; CUDA/Vulkan are not connected to the app.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="wrap">
+        <p class="eyebrow"><span class="t" lang="ru">FAQ</span><span class="t" lang="en">FAQ</span></p>
+        <h2><span class="t" lang="ru">Частые вопросы</span><span class="t" lang="en">Frequently asked questions</span></h2>
+        <div class="faq">
+          <details>
+            <summary><span class="t" lang="ru">ScribaDemon бесплатный?</span><span class="t" lang="en">Is ScribaDemon free?</span></summary>
+            <p><span class="t" lang="ru">Да. Приложение и исходный код бесплатны, лицензия GPL-3.0-only. Нет подписки, аккаунта и телеметрии.</span><span class="t" lang="en">Yes. The app and its source code are free under GPL-3.0-only. There is no subscription, account or telemetry.</span></p>
+          </details>
+          <details>
+            <summary><span class="t" lang="ru">Нужен ли интернет для диктовки?</span><span class="t" lang="en">Does dictation need the internet?</span></summary>
+            <p><span class="t" lang="ru">Для первой загрузки модели нужен интернет — кнопка «Скачать» в мастере или в «Моделях»; после этого распознавание, перевод и проверка орфографии работают офлайн. Интернет также нужен для проверки обновлений (её можно отключить) и внешних API, если вы их включите.</span><span class="t" lang="en">The internet is needed once to download the model — use the Download button in the wizard or on the Models page; after that recognition, translation and spell check run offline. The internet is also used for update checks (optional) and external APIs if you enable them.</span></p>
+          </details>
+          <details>
+            <summary><span class="t" lang="ru">Куда уходят мои слова и аудио?</span><span class="t" lang="en">Where do my words and audio go?</span></summary>
+            <p><span class="t" lang="ru">Никуда: аудио не сохраняется и не отправляется в сеть, текст обрабатывается на вашем компьютере. Черновики и история шифруются средствами Windows (DPAPI) и хранятся локально.</span><span class="t" lang="en">Nowhere: audio is not stored or sent, the text is processed on your computer. Drafts and history are encrypted with Windows DPAPI and kept locally.</span></p>
+          </details>
+          <details>
+            <summary><span class="t" lang="ru">Какие версии Windows поддерживаются?</span><span class="t" lang="en">Which Windows versions are supported?</span></summary>
+            <p><span class="t" lang="ru">Windows 10 и Windows 11 x64. Нужен компонент WebView2 (в Windows 11 уже установлен).</span><span class="t" lang="en">Windows 10 and Windows 11 x64. The WebView2 runtime is required (already present on Windows 11).</span></p>
+          </details>
+          <details>
+            <summary><span class="t" lang="ru">Чем профиль Balanced отличается от Lite?</span><span class="t" lang="en">How is Balanced different from Lite?</span></summary>
+            <p><span class="t" lang="ru">Lite использует компактные модели Vosk на CPU (русский и английский, около 0,3 ГБ RAM, потоковый предпросмотр). Balanced использует GigaAM v3 CTC для русского языка — распознаёт точнее, но занимает около 1,5 ГБ RAM и работает без потокового предпросмотра; он ставится из раздела «Модели» кнопкой «Скачать и установить» (≈670 МБ: модель, самодостаточное Python-окружение и воркер).</span><span class="t" lang="en">Lite uses compact Vosk models on CPU (Russian and English, about 0.3 GB RAM, streaming preview). Balanced uses GigaAM v3 CTC for Russian — more accurate, about 1.5 GB RAM, no streaming preview; it is installed from the Models page with the Download and install button (≈670 MB: model, self-contained Python environment and worker).</span></p>
+          </details>
+          <details>
+            <summary><span class="t" lang="ru">Как вставить текст в браузер или мессенджер?</span><span class="t" lang="en">How does insertion work in browsers and messengers?</span></summary>
+            <p><span class="t" lang="ru">В стандартные поля Edit и RichEdit текст вставляется напрямую. В браузерах и мессенджерах приложение вставляет текст одним нажатием Ctrl+V через буфер обмена. Поля паролей и неизвестные адресаты остаются только для ручной вставки.</span><span class="t" lang="en">In standard Edit and RichEdit fields the text is inserted directly. In browsers and messengers the app inserts it with one Ctrl+V through the clipboard. Password fields and unknown targets remain manual.</span></p>
+          </details>
+          <details>
+            <summary><span class="t" lang="ru">Есть ли английский язык и перевод?</span><span class="t" lang="en">Is English supported, and translation?</span></summary>
+            <p><span class="t" lang="ru">Да: модель Vosk для английского и перевод RU↔EN по раскладке клавиатуры через локальный OPUS-MT или внешний API. GigaAM (Balanced) распознаёт только русский.</span><span class="t" lang="en">Yes: an English Vosk model and RU↔EN translation by keyboard layout via local OPUS-MT or an external API. GigaAM (Balanced) recognizes Russian only.</span></p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap band-inner">
+        <div class="band-copy">
+          <p class="eyebrow"><span class="t" lang="ru">Скачать</span><span class="t" lang="en">Download</span></p>
+          <h2><span class="t" lang="ru">Скачайте ScribaDemon 1.1.0</span><span class="t" lang="en">Download ScribaDemon 1.1.0</span></h2>
+          <p><span class="t" lang="ru">Windows 10/11 x64 · установщик ≈11 МБ и Portable · исходный код на GitHub · GPL-3.0</span><span class="t" lang="en">Windows 10/11 x64 · ≈11 MB installer and Portable · source on GitHub · GPL-3.0</span></p>
+          <div class="cta">
+            <a class="btn btn-light btn-lg" href="https://github.com/DimonQuest/ScribaDemon/releases/download/v1.1.0/ScribaDemon_1.1.0_x64-setup.exe" rel="noopener"><span class="t" lang="ru">Установщик</span><span class="t" lang="en">Installer</span></a>
+            <a class="btn btn-outline btn-lg" href="https://github.com/DimonQuest/ScribaDemon/releases/latest/download/ScribaDemon-portable-x64.zip" rel="noopener"><span class="t" lang="ru">Portable</span><span class="t" lang="en">Portable</span></a>
+          </div>
+        </div>
+        <div class="band-art" aria-hidden="true">
+          <span class="bw w1"></span><span class="bw w2"></span><span class="bw w3"></span><span class="bw w4"></span><span class="bw w5"></span><span class="bw w6"></span><span class="bw w7"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="foot-brand">
+        <img src="assets/icon-256.png" width="28" height="28" alt="ScribaDemon" loading="lazy">
+        <span>© <span id="year">2026</span> DimonQuest · ScribaDemon · GPL-3.0-only</span>
+      </div>
+      <nav aria-label="Ссылки проекта">
+        <a href="https://github.com/DimonQuest/ScribaDemon" rel="noopener">GitHub</a>
+        <a href="https://github.com/DimonQuest/ScribaDemon/releases" rel="noopener"><span class="t" lang="ru">Релизы</span><span class="t" lang="en">Releases</span></a>
+        <a href="https://github.com/DimonQuest/ScribaDemon/blob/main/README.ru.md" rel="noopener"><span class="t" lang="ru">Документация</span><span class="t" lang="en">Documentation</span></a>
+        <a href="https://github.com/DimonQuest/ScribaDemon/blob/main/PRIVACY.md" rel="noopener"><span class="t" lang="ru">Приватность</span><span class="t" lang="en">Privacy</span></a>
+        <a href="https://github.com/DimonQuest/ScribaDemon/blob/main/docs/release-readiness.md" rel="noopener"><span class="t" lang="ru">Готовность к выпуску</span><span class="t" lang="en">Release readiness</span></a>
+      </nav>
+      <p class="footer-note">
+        <span class="t" lang="ru">Локальная диктовка для Windows без облака. Аудио и текст не покидают ваш компьютер.</span>
+        <span class="t" lang="en">Local dictation for Windows without the cloud. Audio and text never leave your computer.</span>
+      </p>
+    </div>
+  </footer>
+
+  <script src="main.js?v=1.1.0" defer></script>
+</body>
+</html>

@@ -19,9 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ARCHIVE: &str = "ScribaDemon-balanced-addon-x64.zip";
+const ARCHIVE: &str = "balanced-addon.zip";
 const URL: &str =
-    "https://github.com/DimonQuest/ScribaDemon/releases/download/balanced-v1/ScribaDemon-balanced-addon-x64.zip";
+    "https://github.com/DimonQuest/ScribaDemon/releases/download/balanced-v1/balanced-addon.zip";
 const SIZE: u64 = 700_567_585;
 const SHA256: &str = "60F2DD959BBF2A704D8C309764677B829F76F055F3A70282EB234E8499D7314E";
 const NO_WINDOW: u32 = 0x0800_0000;

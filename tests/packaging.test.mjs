@@ -41,7 +41,7 @@ test("CI builds the installer and a portable archive from the locked build", () 
   assert.match(workflow, /git diff --exit-code -- package-lock\.json src-tauri\/Cargo\.lock/);
 });
 
-test("the release version is 1.0.0 across package, Cargo, lockfiles and UI fallback", () => {
+test("the release version is 1.1.0 across package, Cargo, lockfiles and UI fallback", () => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
   const cargo = readFileSync(join(root, "src-tauri", "Cargo.toml"), "utf8");
@@ -49,7 +49,7 @@ test("the release version is 1.0.0 across package, Cargo, lockfiles and UI fallb
   const cargoLock = readFileSync(join(root, "src-tauri", "Cargo.lock"), "utf8").replaceAll("\r\n", "\n");
   const ui = readFileSync(join(root, "src", "main.tsx"), "utf8");
   const version = pkg.version;
-  assert.equal(version, "1.0.0");
+  assert.equal(version, "1.1.0");
   assert.equal(conf.version, version);
   assert.equal(lock.version, version);
   assert.equal(lock.packages[""].version, version);

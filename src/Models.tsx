@@ -9,6 +9,7 @@ type Status = {
   installed: {id:number; name:string; path:string; managed:boolean}[];
   bytes:number[]; active:string; speed:number; verifying:boolean; error:string|null;
 };
+type AddonStatus = { active:boolean; bytes:number; total:number; speed:number; verifying:boolean; error:string|null };
 const mb = (n:number) => (n/1048576).toFixed(1);
 export function Models({t}:{t:(ru:string,en:string)=>string}) {
   const [state,setState]=useState<Status>();
@@ -20,6 +21,7 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
   const [pending,setPending]=useState("");
   const [selected,setSelected]=useState(()=>localStorage.getItem("profile.path"));
   const [balanced,setBalanced]=useState<string|null>(null);
+  const [addon,setAddon]=useState<AddonStatus|null>(null);
   const [customPath,setCustomPath]=useState("");
   const [customNote,setCustomNote]=useState("");
   useEffect(()=>{
@@ -43,6 +45,23 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
     const timer=setInterval(refresh,800);
     return ()=>clearInterval(timer);
   },[desktop]);
+  useEffect(()=>{
+    if(!desktop)return;
+    void invoke<AddonStatus>("balanced_addon_status").then(setAddon).catch(()=>{});
+  },[desktop]);
+  useEffect(()=>{
+    if(!desktop||!addon?.active)return;
+    const timer=setInterval(()=>{ void invoke<AddonStatus>("balanced_addon_status").then(setAddon).catch(()=>{}); },700);
+    return ()=>clearInterval(timer);
+  },[desktop,addon?.active]);
+  async function downloadBalanced(){
+    setError("");
+    try {
+      await invoke("balanced_addon_start");
+      setAddon({active:true,bytes:0,total:0,speed:0,verifying:false,error:null});
+    }catch(e){ setError(String(e)); }
+  }
+  function cancelBalanced(){ void invoke("balanced_addon_cancel").catch(()=>{}); }
   function useModel(path:string,kind:"lite"|"balanced"){
     localStorage.setItem("profile.path",path);
     setSelected(path);
@@ -99,7 +118,9 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
     network:t("Загрузка прервана. Можно продолжить.","Download interrupted. Resume when online."),
     checksum:t("Контрольная сумма неверна. Повторите загрузку.","Checksum mismatch. Try downloading again."),
     disk:t("Проверьте свободное место и доступ к папке.","Check available disk space and permissions."),
-    busy:t("Дождитесь окончания операции.","Wait for the current operation to finish.")
+    busy:t("Дождитесь окончания операции.","Wait for the current operation to finish."),
+    archive:t("Архив аддона повреждён или неполный. Повторите загрузку.","The add-on archive is damaged or incomplete. Download it again."),
+    runtime:t("Не удалось запустить загрузку. Проверьте curl.exe и tar.exe в Windows.","Could not start the download. Check curl.exe and tar.exe in Windows.")
   };
   return <div className="model-list">
     <section>
@@ -113,12 +134,26 @@ export function Models({t}:{t:(ru:string,en:string)=>string}) {
           if(!ready)void act("start",name);
         }}>Lite · {name.includes("-ru-")?"RU":"EN"} (≈0,3 ГБ RAM) · {ready ? selected===ready?t("Выбрано","Selected"):t("Применить","Apply"):t("Скачать и выбрать","Download and select")}</button>
       })}
-      <button disabled={!!state?.active||!balanced} onClick={applyBalanced}
-        title={balanced??t("GigaAM не найден на этом компьютере","GigaAM was not found on this computer")}>
-        Balanced · GigaAM v3 CTC · RU (≈1,5 ГБ RAM) · {balanced ? (selected===balanced?t("Выбрано","Selected"):t("Применить","Apply")) : t("Недоступно","Unavailable")}
-      </button>
-      <small>{t("Модели на диске: Lite RU — 87 МБ, EN — 68 МБ; Balanced GigaAM — 421 МБ (плюс Python-окружение ≈1,7 ГБ, в поставку не входит).",
-        "On disk: Lite RU — 87 MB, EN — 68 MB; Balanced GigaAM — 421 MB (plus the ≈1.7 GB Python environment, not shipped).")}</small>
+      {balanced ? (
+        <button disabled={!!state?.active} onClick={applyBalanced}
+          title={balanced}>
+          Balanced · GigaAM v3 CTC · RU (≈1,5 ГБ RAM) · {selected===balanced?t("Выбрано","Selected"):t("Применить","Apply")}
+        </button>
+      ) : addon?.active ? (
+        <>
+          <button disabled onClick={()=>cancelBalanced()}>Balanced · {t("Скачивание","Downloading")}: {mb(addon.bytes)} / {mb(addon.total)} {t("МБ","MB")} · {mb(addon.speed)} {t("МБ/с","MB/s")}</button>
+          <button onClick={()=>cancelBalanced()}>{t("Отмена","Cancel")}</button>
+        </>
+      ) : (
+        <button disabled={!desktop} onClick={()=>void downloadBalanced()}
+          title={t("Скачать модель GigaAM и локальное Python-окружение (≈670 МБ) и установить Balanced.",
+            "Download the GigaAM model and the local Python environment (≈670 MB) and install Balanced.")}>
+          Balanced · GigaAM v3 CTC · RU (≈1,5 ГБ RAM) · {t("Скачать и установить (≈670 МБ)","Download and install (≈670 MB)")}
+        </button>
+      )}
+      {addon?.error && !addon.active && <p role="alert">{messages[addon.error]||t("Не удалось установить Balanced.","Could not install Balanced.")}</p>}
+      <small>{t("Модели на диске: Lite RU — 87 МБ, EN — 68 МБ; Balanced GigaAM — 421 МБ (скачивается отдельным аддоном ≈670 МБ: модель + Python-окружение + воркер).",
+        "On disk: Lite RU — 87 MB, EN — 68 MB; Balanced GigaAM — 421 MB (downloaded as an add-on of ≈670 MB: model + Python environment + worker).")}</small>
       <label>{t("Своя модель: путь к папке","Custom model: folder path")}
         <input value={customPath} disabled={!desktop} spellCheck={false}
           placeholder={t("E:\\Models\\vosk-model-ru-0.42 или ...\\work\\cache\\giga","E:\\Models\\vosk-model-ru-0.42 or ...\\work\\cache\\giga")}

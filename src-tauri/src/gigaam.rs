@@ -39,6 +39,13 @@ pub fn is_model(path: &Path) -> bool {
     path.join(MODEL_FILE).is_file()
 }
 
+/// Application data folder (`%LOCALAPPDATA%\io.github.dimonquest.scribademon`),
+/// where the downloadable Balanced add-on is unpacked (`gigaam/`, `tools/`).
+pub fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|root| PathBuf::from(root).join("io.github.dimonquest.scribademon"))
+}
+
 pub fn model() -> Option<PathBuf> {
     if let Some(value) = std::env::var_os("SCRIBA_GIGAAM_MODEL") {
         let path = PathBuf::from(value);
@@ -52,8 +59,15 @@ pub fn model() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.join("gigaam");
+    if let Some(exe) = std::env::current_exe().ok() {
+        if let Some(parent) = exe.parent() {
+            let path = parent.join("gigaam");
+            if is_model(&path) {
+                return Some(path);
+            }
+        }
+    }
+    let path = data_dir()?.join("gigaam");
     is_model(&path).then_some(path)
 }
 
@@ -69,8 +83,15 @@ pub fn python() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.join("gigaam/env/Scripts/python.exe");
+    if let Some(exe) = std::env::current_exe().ok() {
+        if let Some(parent) = exe.parent() {
+            let path = parent.join("gigaam/env/Scripts/python.exe");
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    let path = data_dir()?.join("gigaam/env/Scripts/python.exe");
     path.is_file().then_some(path)
 }
 
@@ -89,8 +110,15 @@ pub fn worker_script() -> Option<PathBuf> {
             }
         }
     }
-    let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.join("tools/gigaam/worker.py");
+    if let Some(exe) = std::env::current_exe().ok() {
+        if let Some(parent) = exe.parent() {
+            let path = parent.join("tools/gigaam/worker.py");
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    let path = data_dir()?.join("tools/gigaam/worker.py");
     path.is_file().then_some(path)
 }
 

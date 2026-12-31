@@ -163,7 +163,7 @@ function App() {
     })();
     return () => { active = false; };
   }, []);
-  const [version, setVersion] = useState("1.0.0");
+  const [version, setVersion] = useState("1.1.0");
   const [externalState, setExternalState] = useState<ExternalState>(emptyState);
   const language = locale(prefs.language, navigator.language);
   const t = (ru: string, en: string) => language === "ru" ? ru : en;

@@ -20,6 +20,7 @@ type ModelStatus = {
   verifying: boolean;
   error: string | null;
 };
+type AddonStatus = { active: boolean; bytes: number; total: number; speed: number; verifying: boolean; error: string | null };
 const mb = (value: number) => (value / 1048576).toFixed(1);
 const modelMessages: Record<string, [string, string]> = {
   network: ["Не удалось скачать модель. Проверьте подключение к интернету и попробуйте снова.",
@@ -60,6 +61,7 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
   const [finishing, setFinishing] = useState(false);
   const [modelJob, setModelJob] = useState<{ name: string; bytes: number; size: number; speed: number } | null>(null);
   const [modelError, setModelError] = useState("");
+  const [addon, setAddon] = useState<AddonStatus | null>(null);
   const [snapshot, setSnapshot] = useState<Capture>({ phase: "off", level: 0 });
   const stopTimer = useRef<number | undefined>(undefined);
 
@@ -154,6 +156,39 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
           {t(`Скачать модель ${languageModel}`, `Download model ${languageModel}`)}
         </button>
       </div>);
+
+  // Balanced (GigaAM) is a downloadable add-on (~670 MB): offer to install it
+  // right here so a new user can pick either Lite or Balanced.
+  useEffect(() => {
+    if (!desktop) return;
+    void invoke<AddonStatus>("balanced_addon_status").then(setAddon).catch(() => {});
+  }, [desktop]);
+
+  useEffect(() => {
+    if (!desktop || !addon?.active) return;
+    let active = true;
+    const handle = window.setInterval(() => {
+      void invoke<AddonStatus>("balanced_addon_status").then(next => {
+        if (!active) return;
+        setAddon(next);
+        if (!next.active) {
+          if (next.error) setModelError(next.error);
+          void invoke<string | null>("gigaam_model").then(path => setBalancedModel(path ?? "")).catch(() => {});
+        }
+      }).catch(() => {});
+    }, 700);
+    return () => { active = false; window.clearInterval(handle); };
+  }, [desktop, addon?.active]);
+
+  async function downloadBalanced() {
+    setModelError("");
+    try {
+      await invoke("balanced_addon_start");
+      setAddon({ active: true, bytes: 0, total: 0, speed: 0, verifying: false, error: null });
+    } catch (failure) {
+      setModelError(String(failure));
+    }
+  }
 
   const live = phase === "testing" || phase === "recording";
   useEffect(() => {
@@ -387,6 +422,15 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
       </div>
       <small>{t("Lite — компактные модели Vosk на CPU. Balanced — GigaAM v3 CTC для русского языка (около 1,5 ГБ RAM, локальный Python-воркер; без потокового предпросмотра). Quality недоступна в этой версии.",
         "Lite uses compact Vosk models on CPU. Balanced uses GigaAM v3 CTC for Russian (about 1.5 GB RAM, a local Python worker; no streaming preview). Quality is unavailable in this release.")}</small>
+      {state.language === BALANCED_LANGUAGE && !balancedModel && (addon?.active
+        ? <p role="status" aria-live="polite">
+            Balanced: {mb(addon.bytes)} / {mb(addon.total)} {t("МБ", "MB")} · {mb(addon.speed)} {t("МБ/с", "MB/s")}
+          </p>
+        : <div className="actions">
+            <button className="primary" disabled={!desktop} onClick={() => void downloadBalanced()}>
+              {t("Скачать Balanced (GigaAM, ≈670 МБ)", "Download Balanced (GigaAM, ≈670 MB)")}
+            </button>
+          </div>)}
       {state.profile && <p role="status">{state.manual ? t("Выбрано вручную", "Chosen manually") : t("Выбрано", "Selected")}: <strong>{state.profile.toUpperCase()}</strong></p>}
       {!modelReady && <p role="status">{state.profile === "balanced"
         ? t("Для Balanced нужна локальная модель GigaAM и Python-воркер (work/cache/giga).",

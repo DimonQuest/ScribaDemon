@@ -2,6 +2,12 @@
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/); версии следуют [SemVer](https://semver.org/lang/ru/). / Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## 1.1.0 — 2026-12-31
+
+- **Профиль Balanced теперь можно установить из приложения.** В разделе «Модели» (и на шаге «Профиль» мастера) появилась кнопка «Скачать Balanced (GigaAM, ≈670 МБ)»: приложение скачивает архив-аддон (модель GigaAM v3 CTC, самодостаточное Python-окружение с PyTorch и воркер) с GitHub Releases (тег `balanced-v1`), проверяет SHA256 и распаковывает его в папку данных приложения; после этого Balanced доступен как раньше (≈1,5 ГБ RAM, только русский). Прогресс, отмена и продолжение загрузки поддерживаются. / **The Balanced profile can now be installed from the app.** The Models page (and the wizard's Profile step) shows a "Download Balanced (GigaAM, ≈670 MB)" button: the app downloads the add-on archive (GigaAM v3 CTC model, a self-contained Python environment with PyTorch and the worker) from GitHub Releases (tag `balanced-v1`), verifies SHA256 and unpacks it into the application data folder; Balanced then works as before (≈1.5 GB RAM, Russian only). Progress, cancellation and resume are supported.
+- **Модели распознавания скачиваются при первом запуске.** Установщик снова компактный (≈11 МБ): внутри только движок Vosk; на шаге «Язык и модель» мастер предлагает кнопку «Скачать модель» (RU ≈44 МБ, EN ≈39 МБ) с прогрессом. Загрузка идёт с зеркала GitHub Releases (тег `models-v1`) или с alphacephei.com; контрольная сумма проверяется, прерванная загрузка продолжается. / **Speech models are downloaded during the first run.** The installer is small again (≈11 MB): only the Vosk runtime is inside; the wizard's Language and model step offers a Download model button (RU ≈44 MB, EN ≈39 MB) with progress. The download comes from a GitHub Releases mirror (tag `models-v1`) or alphacephei.com; the checksum is verified and an interrupted download resumes.
+- Исправление: curl теперь следует редиректам (`-L`), поэтому загрузка с GitHub Releases работает. / Fix: curl now follows redirects (`-L`), so GitHub Releases downloads work.
+
 ## 1.0.0 — 2026-12-30
 
 Первый публичный выпуск. Локальная диктовка для Windows 10/11 x64: профили Lite (Vosk) и Balanced (GigaAM v3 CTC для русского), установщик NSIS и Portable. / First public release. Local dictation for Windows 10/11 x64: Lite (Vosk) and Balanced (GigaAM v3 CTC for Russian) profiles, NSIS installer and Portable.

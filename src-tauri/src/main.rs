@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod draft_commands;
+mod balanced;
 mod folders;
 mod gigaam;
 mod spell;
@@ -101,6 +102,9 @@ fn main() {
             microphone::speech_model_kind,
             gigaam::gigaam_model,
             gigaam::gigaam_prewarm,
+            balanced::balanced_addon_status,
+            balanced::balanced_addon_start,
+            balanced::balanced_addon_cancel,
             start_hidden, set_start_hidden, autostart, set_autostart,
             onboarding_state, set_onboarding,
             catalog::model_status, catalog::model_action,

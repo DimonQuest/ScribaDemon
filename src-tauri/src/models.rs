@@ -346,60 +346,89 @@ impl Store {
         });
         Ok(())
     }
+    /// Runs one curl download attempt from `url`; `Ok(true)` means the user
+    /// cancelled it (and the partial file was removed), `Ok(false)` means the
+    /// archive was fully downloaded.
+    fn fetch(&self, entry: Item, url: &str, jobs: &Jobs, initial: u64, start: Instant) -> Result<bool> {
+        let mut child = system("curl.exe")?
+            .args([
+                "-q",
+                // GitHub release downloads redirect to another host.
+                "-L",
+                "--fail",
+                "--proto",
+                "=https",
+                "--connect-timeout",
+                "15",
+                "--speed-limit",
+                "1024",
+                "--speed-time",
+                "45",
+                "--continue-at",
+                "-",
+                "--output",
+            ])
+            .arg(self.part(entry))
+            .arg(url)
+            .spawn()
+            .map_err(|_| "runtime")?;
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            let mut j = jobs.0.lock().map_err(|_| "busy")?;
+            j.speed = (self.bytes(entry).saturating_sub(initial) as f64
+                / start.elapsed().as_secs_f64()) as u64;
+            if let Some(cancel) = j.stop {
+                let _ = child.kill();
+                let _ = child.wait();
+                if cancel && self.part(entry).exists() {
+                    fs::remove_file(self.part(entry)).map_err(|_| "disk")?;
+                }
+                return Ok(true);
+            }
+            if let Some(status) = child.try_wait().map_err(|_| "runtime")? {
+                if status.success() {
+                    return Ok(false);
+                }
+                return Err(if status.code() == Some(23) {
+                    "disk"
+                } else {
+                    "network"
+                });
+            }
+        }
+    }
     fn download(&self, entry: Item, jobs: &Jobs) -> Result<()> {
         let start = Instant::now();
         let initial = self.bytes(entry);
         if initial < entry.size {
-            let mut child = system("curl.exe")?
-                .args([
-                    "-q",
-                    "--fail",
-                    "--proto",
-                    "=https",
-                    "--connect-timeout",
-                    "15",
-                    "--speed-limit",
-                    "1024",
-                    "--speed-time",
-                    "45",
-                    "--continue-at",
-                    "-",
-                    "--output",
-                ])
-                .arg(self.part(entry))
-                .arg(format!(
-                    "https://alphacephei.com/vosk/models/{}.zip",
-                    entry.name
-                ))
-                .spawn()
-                .map_err(|_| "runtime")?;
-            loop {
-                std::thread::sleep(Duration::from_millis(200));
-                let mut j = jobs.0.lock().map_err(|_| "busy")?;
-                j.speed = (self.bytes(entry).saturating_sub(initial) as f64
-                    / start.elapsed().as_secs_f64()) as u64;
-                if let Some(cancel) = j.stop {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    if cancel && self.part(entry).exists() {
-                        fs::remove_file(self.part(entry)).map_err(|_| "disk")?;
+            let mut failure = None;
+            for url in sources(entry.name) {
+                match self.fetch(entry, &url, jobs, initial, start) {
+                    Ok(true) => return Ok(()),
+                    Ok(false) => {
+                        failure = None;
+                        break;
                     }
-                    return Ok(());
+                    Err(error) if error == "disk" => return Err("disk"),
+                    Err(error) => failure = Some(error),
                 }
-                if let Some(status) = child.try_wait().map_err(|_| "runtime")? {
-                    if !status.success() {
-                        return Err(if status.code() == Some(23) {
-                            "disk"
-                        } else {
-                            "network"
-                        });
-                    }
-                    break;
-                }
+            }
+            if let Some(error) = failure {
+                return Err(error);
             }
         }
         jobs.0.lock().map_err(|_| "busy")?.verifying = true;
         self.install(entry.name)
     }
+}
+
+/// Download mirrors in order: the GitHub Releases mirror first (works where
+/// alphacephei.com is unreachable), the official Vosk source second. The
+/// archive checksum is verified the same way for both.
+fn sources(name: &str) -> [String; 2] {
+    [
+        format!("https://github.com/DimonQuest/ScribaDemon/releases/download/models-v1/{name}.zip"),
+        format!("https://alphacephei.com/vosk/models/{name}.zip"),
+    ]
 }
 

@@ -58,7 +58,6 @@ jobs:
           Copy-Item src-tauri/target/release/scribademon.exe portable/ScribaDemon.exe
           Copy-Item docs/portable.txt portable/README.txt
           Copy-Item -Recurse src-tauri/resources/vosk portable/vosk
-          Copy-Item -Recurse src-tauri/resources/models portable/models
           Compress-Archive -Path portable/* -DestinationPath ScribaDemon-portable-x64.zip -Force
       - name: Confirm the build preserved the lockfiles
         run: git diff --exit-code -- package-lock.json src-tauri/Cargo.lock

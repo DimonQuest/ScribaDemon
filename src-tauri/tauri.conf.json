@@ -29,8 +29,7 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "resources": {
-      "resources/vosk": "vosk",
-      "resources/models": "models"
+      "resources/vosk": "vosk"
     },
     "windows": {
       "nsis": {

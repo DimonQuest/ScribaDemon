@@ -232,7 +232,7 @@
           <article class="card">
             <span class="ico" aria-hidden="true">⚙️</span>
             <h3><span class="t" lang="ru">Своя модель и внешние API</span><span class="t" lang="en">Your own model and external APIs</span></h3>
-            <p><span class="t" lang="ru">Укажите путь к любой папке модели Vosk или GigaAM. Распознавание, перевод и улучшение текста можно переключить на OpenAI-совместимый сервис, LM Studio или Ollama — ключи хранятся в DPAPI.</span><span class="t" lang="en">Point it at any Vosk or GigaAM model folder. Recognition, translation and text enhancement can be switched to an OpenAI-compatible service, LM Studio or Ollama — keys are kept in DPAPI.</span></p>
+            <p><span class="t" lang="ru">Скачайте модель из мастер-ассистента или укажите путь к любой папке модели Vosk или GigaAM. Распознавание, перевод и улучшение текста можно переключить на OpenAI-совместимый сервис, LM Studio или Ollama — ключи хранятся в DPAPI.</span><span class="t" lang="en">Download a model from the wizard or point to any Vosk or GigaAM model folder. Recognition, translation and text enhancement can be switched to an OpenAI-compatible service, LM Studio or Ollama — keys are kept in DPAPI.</span></p>
           </article>
         </div>
       </div>
@@ -260,11 +260,11 @@
         <ol class="steps">
           <li>
             <h3><span class="t" lang="ru">Скачайте и установите</span><span class="t" lang="en">Download and install</span></h3>
-            <p><span class="t" lang="ru">Установщик для текущего пользователя или Portable-архив (распакуйте в обычную папку). Windows 10/11 x64, компонент WebView2. Движок Vosk и модели RU/EN уже внутри.</span><span class="t" lang="en">A per-user installer or a portable archive (unzip into a regular folder). Windows 10/11 x64, WebView2 runtime. The Vosk engine and the RU/EN models are included.</span></p>
+            <p><span class="t" lang="ru">Установщик для текущего пользователя или Portable-архив (распакуйте в обычную папку). Windows 10/11 x64, компонент WebView2. Движок Vosk уже внутри, модель скачается по кнопке в мастере.</span><span class="t" lang="en">A per-user installer or a portable archive (unzip into a regular folder). Windows 10/11 x64, WebView2 runtime. The Vosk engine is included; the model is downloaded with one button in the wizard.</span></p>
           </li>
           <li>
             <h3><span class="t" lang="ru">Выберите модель</span><span class="t" lang="en">Choose a model</span></h3>
-            <p><span class="t" lang="ru">В разделе «Модели» уже доступны компактные модели Vosk для русского и английского (входят в установщик) — выберите нужную. Другие модели можно скачать или указать свою папку.</span><span class="t" lang="en">The Models page already lists the small Vosk models for Russian and English (included in the installer) — pick one. Other models can be downloaded or a custom folder can be used.</span></p>
+            <p><span class="t" lang="ru">Мастер первого запуска предложит скачать модель для выбранного языка (около 44 МБ для русского, 39 МБ для английского). Позже модель можно установить или сменить в разделе «Модели».</span><span class="t" lang="en">The first-run wizard offers to download the model for the chosen language (about 44 MB for Russian, 39 MB for English). Later the model can be installed or changed on the Models page.</span></p>
           </li>
           <li>
             <h3><span class="t" lang="ru">Диктуйте</span><span class="t" lang="en">Dictate</span></h3>
@@ -281,7 +281,7 @@
       <div class="wrap">
         <h2><span class="t" lang="ru">Что важно знать</span><span class="t" lang="en">Good to know</span></h2>
         <ul class="checks">
-          <li><span class="t" lang="ru">Установщик и Portable включают движок Vosk и компактные модели Vosk для русского и английского. Модели перевода и Balanced (GigaAM) ставятся отдельно.</span><span class="t" lang="en">The installer and Portable include the Vosk engine and the small Vosk models for Russian and English. Translation models and Balanced (GigaAM) are installed separately.</span></li>
+          <li><span class="t" lang="ru">Установщик и Portable небольшие: внутри движок Vosk, а модели распознавания скачиваются при первом запуске (RU ≈44 МБ, EN ≈39 МБ). Модели перевода и Balanced (GigaAM) ставятся отдельно.</span><span class="t" lang="en">The installer and Portable are small: they include the Vosk engine, while speech models are downloaded during the first run (RU ≈44 MB, EN ≈39 MB). Translation models and Balanced (GigaAM) are installed separately.</span></li>
           <li><span class="t" lang="ru">Balanced (GigaAM) требует локального Python-окружения, модели GigaAM и воркера рядом с программой — для большинства пользователей достаточно Lite.</span><span class="t" lang="en">Balanced (GigaAM) needs a local Python environment, the GigaAM model and the worker next to the app — Lite is enough for most users.</span></li>
           <li><span class="t" lang="ru">Подпись кода не настроена: SmartScreen может предупредить о неизвестном издателе.</span><span class="t" lang="en">Code signing is not configured: SmartScreen may warn about an unknown publisher.</span></li>
           <li><span class="t" lang="ru">Проверки на Windows 10, машинах без дискретной графики и живых сценариях ещё не завершены — подробности в отчёте о готовности в репозитории.</span><span class="t" lang="en">Checks on Windows 10, machines without a discrete GPU and live scenarios are still open — see the release-readiness report in the repository.</span></li>
@@ -300,7 +300,7 @@
           </details>
           <details>
             <summary><span class="t" lang="ru">Нужен ли интернет для диктовки?</span><span class="t" lang="en">Does dictation need the internet?</span></summary>
-            <p><span class="t" lang="ru">Нет. Распознавание речи, перевод и проверка орфографии работают локально, а компактные модели Vosk уже входят в установщик. Интернет нужен только для дополнительных моделей, проверки обновлений (её можно отключить) и внешних API, если вы их включите.</span><span class="t" lang="en">No. Recognition, translation and spell check run locally, and the small Vosk models come with the installer. The internet is needed only for extra models, update checks (optional) and external APIs if you enable them.</span></p>
+            <p><span class="t" lang="ru">Для первой загрузки модели нужен интернет — кнопка «Скачать» в мастере или в «Моделях»; после этого распознавание, перевод и проверка орфографии работают офлайн. Интернет также нужен для проверки обновлений (её можно отключить) и внешних API, если вы их включите.</span><span class="t" lang="en">The internet is needed once to download the model — use the Download button in the wizard or on the Models page; after that recognition, translation and spell check run offline. The internet is also used for update checks (optional) and external APIs if you enable them.</span></p>
           </details>
           <details>
             <summary><span class="t" lang="ru">Куда уходят мои слова и аудио?</span><span class="t" lang="en">Where do my words and audio go?</span></summary>

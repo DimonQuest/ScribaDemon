@@ -12,6 +12,25 @@ import type { Metrics } from "./diagnostics";
 type Translate = (ru: string, en: string) => string;
 type TranslationSettings = { enabled: boolean; python: string; worker: string; models: string };
 type TranslationState = { settings: TranslationSettings; external?: boolean };
+type ModelStatus = {
+  catalog: { name: string; size: number }[];
+  bytes: number[];
+  active: string;
+  speed: number;
+  verifying: boolean;
+  error: string | null;
+};
+const mb = (value: number) => (value / 1048576).toFixed(1);
+const modelMessages: Record<string, [string, string]> = {
+  network: ["Не удалось скачать модель. Проверьте подключение к интернету и попробуйте снова.",
+    "Could not download the model. Check the internet connection and try again."],
+  checksum: ["Контрольная сумма модели не совпадает. Повторите загрузку.", "The model checksum does not match. Download it again."],
+  disk: ["Проверьте свободное место и доступ к папке.", "Check the free disk space and folder permissions."],
+  busy: ["Дождитесь окончания текущей операции.", "Wait for the current operation to finish."],
+  model: ["Модель недоступна в каталоге.", "The model is not available in the catalog."],
+  runtime: ["Не удалось запустить загрузку. Проверьте curl.exe и tar.exe в Windows.", "Could not start the download. Check curl.exe and tar.exe in Windows."],
+  archive: ["Архив модели повреждён. Повторите загрузку.", "The model archive is damaged. Download it again."]
+};
 
 const stepTitles: [string, string][] = [
   ["Микрофон", "Microphone"], ["Язык и модель", "Language and model"], ["Перевод", "Translation"],
@@ -39,6 +58,8 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [modelJob, setModelJob] = useState<{ name: string; bytes: number; size: number; speed: number } | null>(null);
+  const [modelError, setModelError] = useState("");
   const [snapshot, setSnapshot] = useState<Capture>({ phase: "off", level: 0 });
   const stopTimer = useRef<number | undefined>(undefined);
 
@@ -82,6 +103,57 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
       });
     return () => { void recorder.cancel(); window.clearTimeout(stopTimer.current); };
   }, [desktop, recorder]);
+
+  // The installer ships without speech models: the wizard offers to download
+  // the model for the chosen language right here and shows the progress.
+  async function downloadModel(name: string) {
+    setModelError("");
+    try {
+      await invoke("model_action", { action: "start", value: name });
+      setModelJob({ name, bytes: 0, size: 0, speed: 0 });
+    } catch (failure) {
+      setModelError(String(failure));
+    }
+  }
+
+  useEffect(() => {
+    if (!desktop || !modelJob) return;
+    let active = true;
+    const name = modelJob.name;
+    const tick = async () => {
+      try {
+        const next = await invoke<ModelStatus>("model_status");
+        if (!active) return;
+        const index = next.catalog.findIndex(item => item.name === name);
+        const size = index >= 0 ? next.catalog[index].size : 0;
+        const bytes = index >= 0 ? next.bytes[index] ?? 0 : 0;
+        setModelJob({ name, bytes, size, speed: next.speed });
+        if (!next.active && !next.verifying) {
+          const list = await invoke<string[]>("local_speech_models").catch(() => [] as string[]);
+          if (!active) return;
+          setModels(list);
+          if (next.error) setModelError(next.error);
+          setModelJob(null);
+        }
+      } catch {
+        /* retry on the next tick */
+      }
+    };
+    void tick();
+    const handle = window.setInterval(() => { void tick(); }, 600);
+    return () => { active = false; window.clearInterval(handle); };
+  }, [desktop, modelJob?.name]);
+
+  const languageModel = MODELS[state.language];
+  const downloadControl = !modelReady && (modelJob
+    ? <p role="status" aria-live="polite">
+        {t("Скачивание модели", "Downloading model")}: {mb(modelJob.bytes)} / {mb(modelJob.size)} {t("МБ", "MB")} · {mb(modelJob.speed)} {t("МБ/с", "MB/s")}
+      </p>
+    : <div className="actions">
+        <button className="primary" disabled={!desktop} onClick={() => void downloadModel(languageModel)}>
+          {t(`Скачать модель ${languageModel}`, `Download model ${languageModel}`)}
+        </button>
+      </div>);
 
   const live = phase === "testing" || phase === "recording";
   useEffect(() => {
@@ -251,8 +323,9 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
       <p>{t("Модель", "Model")}: <strong>{MODELS[state.language]}</strong></p>
       <p role="status">{modelReady
         ? t("Модель доступна локально.", "The model is available locally.")
-        : t("Модель ещё не загружена. Скачайте её в разделе «Модели» — мастер сможет измерить скорость после загрузки.",
-          "The model is not downloaded yet. Download it in the Models section — the wizard can measure speed afterwards.")}</p>
+        : t("Модель ещё не скачана. Нажмите «Скачать» — она загрузится (около 44 МБ) и появится в «Моделях».",
+          "The model is not downloaded yet. Press Download — it will be fetched (about 44 MB) and appear in Models.")}</p>
+      {downloadControl}
     </>}
 
     {step === "translation" && <>
@@ -318,10 +391,12 @@ export function SetupWizard({ t, onDone }: { t: Translate; onDone: () => void })
       {!modelReady && <p role="status">{state.profile === "balanced"
         ? t("Для Balanced нужна локальная модель GigaAM и Python-воркер (work/cache/giga).",
             "Balanced needs the local GigaAM model and Python worker (work/cache/giga).")
-        : t(`Для завершения нужна локальная модель ${MODELS[state.language]}. Скачайте её в разделе «Модели» и откройте мастер снова.`,
-            `Finishing requires the local model ${MODELS[state.language]}. Download it in Models and reopen the wizard.`)}</p>}
+        : t(`Для завершения нужна локальная модель ${MODELS[state.language]}.`,
+            `Finishing requires the local model ${MODELS[state.language]}.`)}</p>}
+      {state.profile !== "balanced" && downloadControl}
     </>}
 
+    {modelError && <p role="alert">{(() => { const message = modelMessages[modelError]; return message ? t(message[0], message[1]) : t("Не удалось скачать модель.", "Could not download the model."); })()}</p>}
     {error && <p role="alert">{errors[error] || t("Операция не выполнена.", "Operation failed.")}</p>}
 
     <div className="actions">

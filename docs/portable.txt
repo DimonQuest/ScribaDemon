@@ -5,20 +5,22 @@ ScribaDemon.exe можно запускать из любой папки без 
 история и черновики хранятся в профиле пользователя
 (%LOCALAPPDATA%\io.github.dimonquest.scribademon), поэтому они сохраняются
 между запусками и общие с установленной версией. В архив входят библиотеки
-движка Vosk (папка vosk рядом с ScribaDemon.exe) и компактные модели Vosk
-для русского и английского (папка models) — после запуска модель уже видна
-в разделе «Модели». Модели перевода и Balanced (GigaAM) устанавливаются
-отдельно по документации. Обновления проверяются через GitHub Releases в
-разделе «О программе» и могут быть отключены.
+движка Vosk (папка vosk рядом с ScribaDemon.exe). Модели распознавания не
+входят: при первом запуске мастер предложит скачать модель русского или
+английского языка (около 44 и 39 МБ), позже её можно установить в разделе
+«Модели». Модели перевода и Balanced (GigaAM) устанавливаются отдельно по
+документации. Обновления проверяются через GitHub Releases в разделе
+«О программе» и могут быть отключены.
 
 ScribaDemon.exe can run from any folder without installation. Settings,
 history and drafts live in the user profile
 (%LOCALAPPDATA%\io.github.dimonquest.scribademon), so they survive restarts
 and are shared with the installed version. The archive contains the Vosk
-engine DLLs (the vosk folder next to ScribaDemon.exe) and the small Vosk
-models for Russian and English (the models folder) — right after launch a
-model is already listed on the Models page. Translation models and Balanced
-(GigaAM) are installed separately as documented. Updates are checked through
-GitHub Releases on the About page and can be disabled.
+engine DLLs (the vosk folder next to ScribaDemon.exe). Speech models are not
+included: the first-run wizard offers to download the Russian or English
+model (about 44 and 39 MB); later it can be installed from the Models page.
+Translation models and Balanced (GigaAM) are installed separately as
+documented. Updates are checked through GitHub Releases on the About page and
+can be disabled.
 
 Docs: docs/updates.md and docs/launch.md in the repository.

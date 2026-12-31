@@ -61,6 +61,29 @@ fn corrupt_update_keeps_previous_model() {
     assert!(!path.exists());
 }
 #[test]
+#[ignore = "Network smoke test: downloads the small English model from the GitHub mirror"]
+fn downloads_a_model_from_the_mirror() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let jobs = scribademon::models::Jobs::default();
+    let name = "vosk-model-small-en-us-0.15";
+    store.control(&jobs, name, "start").unwrap();
+    for _ in 0..600 {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let installed = store.installed().unwrap();
+        if let Some(model) = installed.iter().find(|row| row.name == name) {
+            assert!(model.managed);
+            assert!(std::path::Path::new(&model.path).join("am/final.mdl").is_file());
+            return;
+        }
+        if store.status(&jobs).unwrap().active.is_empty() {
+            panic!("{:?}", store.status(&jobs).unwrap().error);
+        }
+    }
+    panic!("download failed");
+}
+
+#[test]
 #[ignore = "Network smoke test for official Vosk source"]
 fn resume_existing_partial_download() {
     let dir = tempfile::tempdir().unwrap();

@@ -14,20 +14,17 @@ test("the Windows bundle produces an NSIS installer for current users", () => {
   assert.equal(conf.bundle.windows?.nsis?.installMode, "currentUser");
 });
 
-test("the bundle ships the Vosk runtime and the small RU/EN models, never the translation models or secrets", () => {
-  assert.deepEqual(conf.bundle.resources, { "resources/vosk": "vosk", "resources/models": "models" });
+test("the bundle ships only the Vosk runtime, never models or signing-dependent updater artifacts", () => {
+  assert.deepEqual(conf.bundle.resources, { "resources/vosk": "vosk" });
   assert.notEqual(conf.bundle.createUpdaterArtifacts, true);
   const serialized = JSON.stringify(conf.bundle).toLowerCase();
+  assert.ok(!serialized.includes("model"), "model weights must stay out of the bundle");
   assert.ok(!serialized.includes("opus"), "translation model weights must stay out of the bundle");
-  assert.ok(!serialized.includes("giga"), "the large Balanced model must stay out of the bundle");
   assert.ok(!serialized.includes("api_key") && !serialized.includes("secret"), "no secrets in the bundle");
   const runtimeFiles = readdirSync(join(root, "src-tauri", "resources", "vosk"));
   assert.ok(runtimeFiles.length >= 4 && runtimeFiles.every(file => file.endsWith(".dll")));
   assert.ok(runtimeFiles.includes("libvosk.dll"));
-  for (const name of ["vosk-model-small-ru-0.22", "vosk-model-small-en-us-0.15"]) {
-    assert.ok(existsSync(join(root, "src-tauri", "resources", "models", name, "am", "final.mdl")), `${name} must be bundled`);
-    assert.ok(existsSync(join(root, "src-tauri", "resources", "models", name, "conf", "model.conf")), `${name} config must be bundled`);
-  }
+  assert.ok(!existsSync(join(root, "src-tauri", "resources", "models")), "models are downloaded by the user, not bundled");
 });
 
 test("the bundle does not change the stable per-user data location", () => {
@@ -38,7 +35,7 @@ test("CI builds the installer and a portable archive from the locked build", () 
   assert.match(workflow, /npm run tauri -- build --bundles nsis -- --locked/);
   assert.match(workflow, /Compress-Archive/);
   assert.match(workflow, /Copy-Item -Recurse src-tauri\/resources\/vosk portable\/vosk/);
-  assert.match(workflow, /Copy-Item -Recurse src-tauri\/resources\/models portable\/models/);
+  assert.doesNotMatch(workflow, /resources\/models/);
   assert.match(workflow, /ScribaDemon-installer-x64/);
   assert.match(workflow, /ScribaDemon-portable-x64/);
   assert.match(workflow, /git diff --exit-code -- package-lock\.json src-tauri\/Cargo\.lock/);
